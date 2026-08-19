@@ -1,6 +1,8 @@
 // 诗云 · 前端：Three.js 银河 + 每日一诗 + AI 赏析
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import * as Data from './data.js';
+import * as AI from './ai.js';
 
 const $ = (s) => document.querySelector(s);
 const fmt = (n) => n.toLocaleString('zh-CN');
@@ -9,7 +11,7 @@ const fmt = (n) => n.toLocaleString('zh-CN');
 // 1. 加载银河数据
 // ------------------------------------------------------------
 async function loadGalaxy(onProgress) {
-  const res = await fetch('/galaxy.bin');
+  const res = await fetch('galaxy.bin');
   const total = Number(res.headers.get('content-length')) || 0;
   const reader = res.body.getReader();
   const chunks = []; let got = 0;
@@ -234,7 +236,7 @@ async function showTip(index, cx, cy) {
   if (!info) {
     const my = ++tipReq;
     tip.style.display = 'block'; tip.innerHTML = '<span style="color:var(--muted)">…</span>';
-    const r = await fetch(`/api/poem/${id}`).then(r => r.json()).catch(() => null);
+    const r = await Data.getBrief(id).catch(() => null);
     if (!r) return;
     info = r; tipCache.set(id, r);
     if (my !== tipReq) return;
@@ -379,18 +381,19 @@ function md(src) {
 const panel = $('#panel'), panelBody = $('#panel-body'), panelBack = $('#panel-back'), panelFly = $('#panel-fly');
 let current = null;          // 当前诗
 let panelStack = [];         // 返回栈（作者列表 → 诗）
-let apprSource = null;       // 当前 SSE
+let apprAbort = null;        // 当前赏析请求
 
 function openPanel() { panel.classList.add('open'); }
-function closePanel() { panel.classList.remove('open'); stopAppreciation(); history.replaceState(null, '', location.pathname); }
+function closePanel() { panel.classList.remove('open'); stopAppreciation(); history.replaceState(null, '', location.pathname + location.search); }
 $('#panel-close').addEventListener('click', closePanel);
 panelFly.addEventListener('click', () => { if (selectedIndex >= 0) flyTo(starVec(selectedIndex)); });
 panelBack.addEventListener('click', () => { const prev = panelStack.pop(); if (prev) prev(); panelBack.style.display = panelStack.length ? '' : 'none'; });
 
 async function openPoem(id, { fly = false, pushBack = false } = {}) {
   stopAppreciation();
-  const poem = await fetch(`/api/poem/${id}`).then(r => r.ok ? r.json() : null);
+  const poem = await Data.getPoem(id).catch(() => null);
   if (!poem) return;
+  poem.appreciation_cached = !!AI.getCached(id);
   current = poem;
   const idx = indexOfId(G.ids, id);
   selectedIndex = idx; placeMarker(selectMarker, idx);
@@ -418,13 +421,14 @@ function renderPoem(poem) {
         <button class="btn" id="btn-share">复制链接</button>
       </div>
       <div class="appr" id="appr" style="display:none">
-        <div class="head"><span class="dot" id="appr-dot"></span><span id="appr-title">CLAUDE SONNET · 赏析</span><span class="sp" style="flex:1"></span><button class="btn" id="btn-regen" style="display:none;padding:3px 9px">重新生成</button></div>
+        <div class="head"><span class="dot" id="appr-dot"></span><span id="appr-title">CLAUDE SONNET · 赏析</span><span class="sp" style="flex:1"></span><button class="btn" id="btn-aikey" style="padding:3px 9px" title="AI 设置">⚙</button><button class="btn" id="btn-regen" style="display:none;padding:3px 9px">重新生成</button></div>
         <div class="md" id="appr-md"></div>
       </div>
     </article>`;
   panelBody.scrollTop = 0;
   panelBody.querySelector('.auth').addEventListener('click', (e) => openAuthor(e.currentTarget.dataset.author, { pushBack: true }));
   $('#btn-appr').addEventListener('click', () => startAppreciation(poem.id, false));
+  $('#btn-aikey').addEventListener('click', () => openKeyDialog());
   $('#btn-copy').addEventListener('click', () => copyText(`${poem.title}\n${poem.dynasty}·${poem.author}\n\n${poem.lines.join('\n')}`, '已复制全诗'));
   $('#btn-share').addEventListener('click', () => copyText(location.href, '已复制链接'));
   if (poem.appreciation_cached) startAppreciation(poem.id, false);
@@ -438,45 +442,80 @@ function toast(msg) {
   el.textContent = msg; el.style.opacity = 1; clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.style.opacity = 0; }, 1600);
 }
 
-function stopAppreciation() { if (apprSource) { apprSource.close(); apprSource = null; } }
+function stopAppreciation() { if (apprAbort) { apprAbort.abort(); apprAbort = null; } }
 function startAppreciation(id, force) {
   stopAppreciation();
   const box = $('#appr'), mdEl = $('#appr-md'), dot = $('#appr-dot'), regen = $('#btn-regen'), btn = $('#btn-appr');
-  if (!box) return;
+  if (!box || !current || current.id !== id) return;
   box.style.display = ''; dot.style.display = ''; regen.style.display = 'none';
   btn.disabled = true; btn.textContent = '✦ 正在赏析…';
   let text = '';
   mdEl.innerHTML = '<span class="cursor"></span>';
-  const es = new EventSource(`/api/appreciate/${id}${force ? '?force=1' : ''}`);
-  apprSource = es;
+  const ac = new AbortController(); apprAbort = ac;
   let paintTimer = 0;
   const paint = (done) => { // 节流重绘（不用 rAF：后台标签页会冻结）
     clearTimeout(paintTimer);
     paintTimer = setTimeout(() => { mdEl.innerHTML = md(text) + (done ? '' : '<span class="cursor"></span>'); }, done ? 0 : 60);
   };
-  es.addEventListener('delta', (e) => { text += JSON.parse(e.data).text; paint(false); });
-  es.addEventListener('done', (e) => {
-    const d = JSON.parse(e.data); text = d.text; paint(true);
-    $('#appr-title').textContent = `CLAUDE ${(d.model || 'sonnet').toUpperCase()} · 赏析${d.cached ? '（缓存）' : ''}`;
-    dot.style.display = 'none'; regen.style.display = ''; btn.disabled = false; btn.textContent = '✦ AI 赏析（已生成）';
-    regen.onclick = () => startAppreciation(id, true);
-    es.close(); apprSource = null;
-  });
-  const fail = (msg) => {
-    mdEl.innerHTML = `<div class="err">赏析失败：${esc(msg)}\n\n请确认本机已安装并登录 Claude Code（终端运行 claude 可用），再点「重新生成」。</div>`;
-    dot.style.display = 'none'; regen.style.display = ''; regen.onclick = () => startAppreciation(id, true);
-    btn.disabled = false; btn.textContent = '✦ AI 赏析';
-    es.close(); apprSource = null;
-  };
-  es.addEventListener('fail', (e) => { let msg = '未知错误'; try { msg = JSON.parse(e.data).message; } catch { /* ignore */ } fail(msg); });
-  // 原生 error：服务器不可达/连接被重置（正常结束后的自动重连也会触发，但那时 es 已被 close）
-  let retries = 0;
-  es.addEventListener('error', () => { if (apprSource !== es) return; if (++retries >= 3) fail('与服务器的连接中断'); });
+  const finish = () => { dot.style.display = 'none'; regen.style.display = ''; regen.onclick = () => startAppreciation(id, true); btn.disabled = false; if (apprAbort === ac) apprAbort = null; };
+  AI.appreciate(current, { force, signal: ac.signal, onDelta: (t) => { text += t; paint(false); } })
+    .then((d) => {
+      if (ac.signal.aborted) return;
+      text = d.text; paint(true);
+      $('#appr-title').textContent = `CLAUDE ${d.model.replace('claude-', '').toUpperCase()} · 赏析${d.cached ? '（缓存）' : ''}`;
+      finish(); btn.textContent = '✦ AI 赏析（已生成）';
+    })
+    .catch((err) => {
+      if (ac.signal.aborted) return;
+      if (err.needKey) {
+        mdEl.innerHTML = `<div style="font-family:var(--sans);font-size:13px;color:var(--muted);line-height:1.7">AI 赏析由 Claude 生成，需要你自己的 Anthropic API Key。Key 只保存在本机浏览器，请求直接发给 api.anthropic.com，不经过任何第三方服务器。</div>`;
+        finish(); btn.textContent = '✦ AI 赏析';
+        openKeyDialog(() => startAppreciation(id, force));
+        return;
+      }
+      const hint = AI.isServerMode() ? '请确认本机已安装并登录 Claude Code（终端运行 claude 可用），再点「重新生成」。' : '请检查 API Key 与网络后点「重新生成」。';
+      mdEl.innerHTML = `<div class="err">赏析失败：${esc(err.message)}\n\n${hint}</div>`;
+      finish(); btn.textContent = '✦ AI 赏析';
+    });
+}
+
+// AI 设置（API Key）对话框
+function openKeyDialog(onSaved) {
+  let dlg = $('#keydlg');
+  if (!dlg) {
+    dlg = document.createElement('div'); dlg.id = 'keydlg';
+    dlg.innerHTML = `
+      <div class="box">
+        <h3>AI 赏析设置</h3>
+        <p class="d">${AI.isServerMode()
+          ? '当前由本机服务器调用 Claude Code CLI 生成，无需 API Key。'
+          : '赏析由 <b>Claude</b>（' + esc(AI.MODEL) + '）生成，需要你自己的 <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">Anthropic API Key</a>。'}</p>
+        <p class="d">Key 只保存在你这台电脑的浏览器 localStorage 里，请求直接发给 api.anthropic.com，<b>本站没有服务器，不会经手你的 Key</b>。每首诗的赏析生成后会缓存在本机，不重复计费。</p>
+        <input id="keydlg-input" type="password" placeholder="sk-ant-…" autocomplete="off" spellcheck="false" />
+        <div class="row">
+          <button class="btn" id="keydlg-clear">清除 Key</button>
+          <span style="flex:1"></span>
+          <button class="btn" id="keydlg-cancel">取消</button>
+          <button class="btn primary" id="keydlg-save">保存</button>
+        </div>
+      </div>`;
+    document.body.appendChild(dlg);
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.classList.remove('open'); });
+  }
+  const input = $('#keydlg-input');
+  input.value = AI.getKey();
+  dlg.classList.add('open');
+  setTimeout(() => input.focus(), 50);
+  $('#keydlg-cancel').onclick = () => dlg.classList.remove('open');
+  $('#keydlg-clear').onclick = () => { AI.setKey(''); input.value = ''; toast('已清除 Key'); };
+  const save = () => { AI.setKey(input.value); dlg.classList.remove('open'); toast(AI.getKey() ? '已保存到本机' : '未填写 Key'); if (AI.getKey()) onSaved?.(); };
+  $('#keydlg-save').onclick = save;
+  input.onkeydown = (e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') dlg.classList.remove('open'); };
 }
 
 async function openAuthor(name, { pushBack = false } = {}) {
   stopAppreciation();
-  const data = await fetch(`/api/author/${encodeURIComponent(name)}?limit=120`).then(r => r.json());
+  const data = await Data.getPoemsByAuthor(name, 120);
   if (pushBack && current) { const prevId = current.id; panelStack.push(() => openPoem(prevId)); }
   else panelStack = [];
   panelBack.style.display = panelStack.length ? '' : 'none';
@@ -489,7 +528,7 @@ async function openAuthor(name, { pushBack = false } = {}) {
   panelBody.innerHTML = `
     <div class="poem"><div class="dyn">${esc(dyn)}</div><h2>${esc(name)}</h2>
     <div class="auth" style="cursor:default">共 ${fmt(data.total)} 首${data.total > data.items.length ? `，显示前 ${data.items.length} 首` : ''}</div></div>
-    <div class="list">${data.items.map(p => `<div class="row" data-id="${p.id}"><div class="t">${esc(p.title)}</div><div class="s">${esc(p.lines.slice(0, 2).join(' '))}</div></div>`).join('')}</div>`;
+    <div class="list">${data.items.map(p => `<div class="row" data-id="${p.id}"><div class="t">${esc(p.title)}</div><div class="s">${esc(p.preview || '')}</div></div>`).join('')}</div>`;
   panelBody.scrollTop = 0;
   panelBody.querySelectorAll('.row').forEach(r => r.addEventListener('click', () => {
     panelStack.push(() => openAuthor(name));
@@ -502,7 +541,7 @@ async function openAuthor(name, { pushBack = false } = {}) {
 const dailyEl = $('#daily');
 let dailyPoem = null;
 async function loadDaily() {
-  const d = await fetch('/api/daily').then(r => r.json());
+  const d = await Data.getDailyPoem();
   dailyPoem = d.poem;
   $('#daily-date').textContent = d.date;
   $('#daily-title').textContent = dailyPoem.title;
@@ -518,13 +557,13 @@ $('#daily-fly').addEventListener('click', () => { if (!dailyPoem) return; const 
 $('#daily-close').addEventListener('click', () => dailyEl.classList.add('hidden'));
 $('#btn-daily').addEventListener('click', () => { dailyEl.classList.toggle('hidden'); });
 $('#btn-random').addEventListener('click', async () => {
-  const p = await fetch('/api/random').then(r => r.json());
+  const p = await Data.getRandomPoem();
   openPoem(p.id, { fly: true });
 });
 
 // 搜索
 const qInput = $('#q'), results = $('#results');
-let qTimer;
+let qTimer, searchSeq = 0;
 qInput.addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(doSearch, 220); });
 qInput.addEventListener('focus', () => { if (results.innerHTML) results.classList.add('open'); });
 document.addEventListener('click', (e) => { if (!e.target.closest('.search')) results.classList.remove('open'); });
@@ -532,7 +571,10 @@ qInput.addEventListener('keydown', (e) => { if (e.key === 'Escape') { results.cl
 async function doSearch() {
   const q = qInput.value.trim();
   if (!q) { results.classList.remove('open'); results.innerHTML = ''; return; }
-  const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`).then(r => r.json());
+  if (!Data.indexReady()) { results.innerHTML = '<div class="group">正在加载索引…</div>'; results.classList.add('open'); }
+  const my = ++searchSeq;
+  const r = await Data.search(q, 30);
+  if (my !== searchSeq) return;
   let html = '';
   if (r.authors.length) {
     html += '<div class="group">诗人</div>' + r.authors.map(a => `<div class="item" data-author="${esc(a.name)}"><div class="t">${esc(a.name)}</div><div class="s">${esc(a.dynasty || '')} · ${fmt(a.n)} 首</div></div>`).join('');
@@ -577,7 +619,7 @@ addEventListener('keydown', (e) => {
   const bar = $('#loading-bar'), lt = $('#loading-text');
   const [g, meta] = await Promise.all([
     loadGalaxy((p) => { bar.style.width = (p * 100).toFixed(0) + '%'; }),
-    fetch('/galaxy-meta.json').then(r => r.json()),
+    fetch('galaxy-meta.json').then(r => r.json()),
   ]);
   G = g; META = meta;
   lt.textContent = `${fmt(g.N)} 颗星已就位`;
@@ -589,6 +631,8 @@ addEventListener('keydown', (e) => {
   window.__shiyun = { renderer, scene, camera, controls, flyTo, openPoem, openAuthor, pickAt, starVec, get G() { return G; } }; // 调试用
   setTimeout(() => $('#loading').classList.add('done'), 400);
   setTimeout(() => { $('#hint').style.opacity = 0; }, 9000);
+  AI.detectServer();
+  Data.loadIndex().catch(console.error);   // 后台加载题目/作者索引（悬停、搜索用）
   loadDaily();
   const m = location.hash.match(/^#poem\/(\d+)$/);
   if (m) openPoem(Number(m[1]), { fly: true });

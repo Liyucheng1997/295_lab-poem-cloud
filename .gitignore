@@ -1,9 +1,7 @@
 node_modules/
 data/poetry.db
 data/poetry.db.gz
+data/poetry.db*
 data/cache/
-public/galaxy.bin
-public/galaxy-meta.json
 .claude/
 public/vendor/
-data/poetry.db*

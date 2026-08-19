@@ -1,15 +1,34 @@
 # 诗云 · 三十七万首诗的银河
 
-把 371,313 首古诗词铺成一座旋涡星系：**每一颗星都是一首诗**。拖动、缩放、悬停、点击即可读诗；每天自动推荐一首名家名篇；一键调用 Claude（Sonnet）写赏析，走你本机 Claude Code 的订阅额度，无需 API Key。
+把 371,313 首古诗词铺成一座旋涡星系：**每一颗星都是一首诗**。拖动、缩放、悬停、点击即可读诗；每天自动推荐一首名家名篇；一键调用 Claude（Sonnet）写赏析。
+
+**在线版（GitHub Pages，纯静态、无服务器）：<https://liyucheng1997.github.io/295_lab-poem-cloud/>**
+
+## 两种运行方式
+
+| | 在线版（GitHub Pages） | 本地版（`npm start`） |
+|---|---|---|
+| 诗文数据 | 预导出的静态分片（`public/data/`，≈58 MB，按需加载） | 同左（不再直接查 sqlite） |
+| 搜索 | 诗题 / 首句 / 诗人（前端索引，首次搜索加载 ≈12 MB） | 同左 |
+| AI 赏析 | 浏览器**直连** Anthropic API，需自填 API Key（只存本机 localStorage，不经过任何服务器） | 走本机 Claude Code CLI 订阅额度，无需 Key |
+
+在线版填 Key：打开任意一首诗 → 点「✦ AI 赏析」或右上 ⚙ → 粘贴 `sk-ant-…` → 保存。Key 只保存在你的浏览器里，请求直接发往 `api.anthropic.com`；每首诗的赏析会缓存在本机，不重复计费。公用电脑请用 ⚙ 里的「清除 Key」。
+
+## 本地运行 / 重新生成数据
 
 ```
 npm install              # 会自动把 three.js 复制到 public/vendor
-# 下载数据库到 data/poetry.db（见下节，≈640 MB）
-npm run build:galaxy     # 只需一次：把 37 万首诗预计算成星体坐标（≈10 秒）
-npm start                # http://localhost:3296
+npm start                # http://localhost:3296（银河数据与诗文分片已随仓库提交，直接可用）
 ```
 
-> 需要 Node.js ≥ 22.5（使用内置 `node:sqlite`），AI 赏析需要本机已安装并登录 [Claude Code](https://claude.com/claude-code)。
+如需从原始数据库重新生成（改布局 / 换数据版本）：
+
+```
+# 下载数据库到 data/poetry.db（见下节，≈640 MB）
+npm run build            # = build:galaxy（星体坐标 ≈10 秒）+ build:static（诗文分片 / 索引 / 每日一诗池 ≈10 秒）
+```
+
+> 需要 Node.js ≥ 22.5（使用内置 `node:sqlite`）。本地版 AI 赏析需要本机已安装并登录 [Claude Code](https://claude.com/claude-code)。
 
 ## 数据来源
 
@@ -40,12 +59,17 @@ gunzip -k data/poetry.db.gz
 
 ```
 scripts/build-galaxy.js   预计算：诗 → 星体 (x,y,z,颜色,大小,朝代) → public/galaxy.bin (7.4 MB) + galaxy-meta.json
-server/index.js           Express 服务：静态文件 + REST API + SSE 赏析流
-server/db.js              node:sqlite 只读访问层（每日一诗、搜索、作者、随机）
+scripts/build-static.js   导出静态数据 → public/data/：index.json.gz（id/题目/作者索引）、first.json.gz（首句）、daily.json（每日一诗池）、p/<id>>10>.json.gz（诗文分片，每片 1024 个 id）
+server/index.js           （本地版可选）Express：静态文件 + REST API + SSE 赏析流
+server/db.js              node:sqlite 只读访问层
 server/ai.js              spawn `claude -p --model sonnet` 流式生成赏析，落盘缓存 data/cache/appreciation/<id>.md
 public/index.html         界面
 public/app.js             Three.js 银河：37 万点 GPU 渲染、GPU 拾取、镜头飞行、作者星团标签、朝代高亮
+public/data.js            静态数据层：读分片 / 索引 / 搜索 / 作者 / 每日一诗（无需服务器）
+public/ai.js              AI 赏析：自动探测本地服务器（走 CLI）或浏览器直连 Anthropic（用户 Key），结果缓存 localStorage
+public/data/              由 build-static 生成的静态数据（已提交，在线版直接读取）
 public/vendor/            three.js（npm install 时自动从 node_modules 复制，不依赖 CDN）
+.github/workflows/        push main → 自动发布 public/ 到 GitHub Pages
 ```
 
 ### 银河布局
@@ -54,7 +78,7 @@ public/vendor/            three.js（npm install 时自动从 node_modules 复�
 - 以作者为单位落位，作者的全部诗聚成一个**星团**（半径 ∝ √诗数），陆游（9,413 首）、白居易、苏轼等形成肉眼可见的亮团，并带有姓名标签（靠近后显示更多诗人）。
 - 二进制格式：`[uint32 N][float32 xyz×N][int32 id×N][uint8 rgb+size×N][uint8 朝代序号×N]`。
 
-## API
+## API（仅本地版 Express 提供；在线版前端不依赖这些接口）
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
