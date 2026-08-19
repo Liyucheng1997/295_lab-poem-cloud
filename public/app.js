@@ -586,7 +586,7 @@ addEventListener('keydown', (e) => {
   buildLegend();
   $('#status').textContent = `${fmt(meta.total)} 首诗 · ${fmt(meta.authors)} 位诗人 · 数据 chinese-poetry-api v0.6.0`;
   requestAnimationFrame(animate);
-  window.__shiyun = { renderer, scene, camera, controls, flyTo, openPoem, openAuthor, get G() { return G; } }; // 调试用
+  window.__shiyun = { renderer, scene, camera, controls, flyTo, openPoem, openAuthor, pickAt, starVec, get G() { return G; } }; // 调试用
   setTimeout(() => $('#loading').classList.add('done'), 400);
   setTimeout(() => { $('#hint').style.opacity = 0; }, 9000);
   loadDaily();

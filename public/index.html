@@ -18,7 +18,8 @@
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font-family: var(--serif); overflow: hidden; }
-  canvas#galaxy { position: fixed; inset: 0; display: block; }
+  /* 必须显式给 CSS 尺寸：renderer.setSize(w,h,false) 只设像素缓冲（w×dpr），否则高 DPI 下 canvas 会按缓冲尺寸放大显示，导致拾取坐标错位 */
+  canvas#galaxy { position: fixed; inset: 0; display: block; width: 100vw; height: 100vh; }
   #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
   .label {
     position: absolute; transform: translate(-50%, -50%); white-space: nowrap;
