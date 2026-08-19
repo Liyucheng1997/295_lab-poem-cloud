@@ -1,0 +1,23 @@
+{
+  "name": "shiyun",
+  "version": "1.0.0",
+  "description": "诗云 —— 37 万首古诗组成的银河。每颗星是一首诗，每天推荐一首，可调用 Claude 进行赏析。",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "postinstall": "node scripts/vendor.js",
+    "vendor": "node scripts/vendor.js",
+    "build:galaxy": "node scripts/build-galaxy.js",
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "express": "^5.2.1",
+    "three": "^0.185.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Liyucheng1997/shiyun.git"
+  }
+}

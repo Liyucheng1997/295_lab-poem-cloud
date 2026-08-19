@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>诗云 · 三十七万首诗的银河</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✦</text></svg>" />
+<style>
+  :root {
+    --bg: #03040a;
+    --fg: #e9e4d6;
+    --muted: rgba(233,228,214,.55);
+    --line: rgba(233,228,214,.14);
+    --panel: rgba(8,10,20,.72);
+    --accent: #f3d9a0;
+    --serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", "宋体", "Times New Roman", serif;
+    --sans: -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font-family: var(--serif); overflow: hidden; }
+  canvas#galaxy { position: fixed; inset: 0; display: block; }
+  #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+  .label {
+    position: absolute; transform: translate(-50%, -50%); white-space: nowrap;
+    font-size: 12px; letter-spacing: .12em; color: rgba(243,217,160,.85);
+    text-shadow: 0 0 6px rgba(0,0,0,.9), 0 0 2px rgba(0,0,0,1);
+    pointer-events: auto; cursor: pointer; transition: opacity .25s;
+    padding: 2px 6px;
+  }
+  .label:hover { color: #fff; }
+  .label small { display: block; font-size: 10px; letter-spacing: .05em; color: var(--muted); text-align: center; }
+
+  /* 顶栏 */
+  header {
+    position: fixed; top: 0; left: 0; right: 0; padding: 18px 24px; display: flex; align-items: center; gap: 18px;
+    pointer-events: none; z-index: 5;
+  }
+  header > * { pointer-events: auto; }
+  .brand { display: flex; align-items: baseline; gap: 10px; }
+  .brand h1 { margin: 0; font-size: 26px; font-weight: 500; letter-spacing: .3em; color: var(--accent); text-shadow: 0 0 18px rgba(243,217,160,.35); }
+  .brand span { font-family: var(--sans); font-size: 12px; color: var(--muted); letter-spacing: .1em; }
+  .search { position: relative; margin-left: auto; width: min(380px, 40vw); }
+  .search input {
+    width: 100%; padding: 10px 14px; border-radius: 999px; border: 1px solid var(--line); outline: none;
+    background: rgba(8,10,20,.6); color: var(--fg); font-family: var(--serif); font-size: 14px; letter-spacing: .05em;
+    backdrop-filter: blur(8px);
+  }
+  .search input:focus { border-color: rgba(243,217,160,.5); }
+  .search .results {
+    position: absolute; top: calc(100% + 8px); left: 0; right: 0; max-height: 60vh; overflow: auto;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; backdrop-filter: blur(12px); display: none;
+  }
+  .search .results.open { display: block; }
+  .results .group { padding: 8px 14px 4px; font-family: var(--sans); font-size: 11px; color: var(--muted); letter-spacing: .15em; }
+  .results .item { padding: 8px 14px; cursor: pointer; border-top: 1px solid rgba(255,255,255,.04); }
+  .results .item:hover { background: rgba(243,217,160,.08); }
+  .results .item .t { font-size: 14px; }
+  .results .item .s { font-family: var(--sans); font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .results .item .s em { font-style: normal; color: rgba(243,217,160,.8); }
+  .btn {
+    font-family: var(--sans); font-size: 12px; letter-spacing: .08em; padding: 8px 14px; border-radius: 999px;
+    border: 1px solid var(--line); background: rgba(8,10,20,.55); color: var(--fg); cursor: pointer; backdrop-filter: blur(8px);
+    transition: border-color .2s, background .2s;
+  }
+  .btn:hover { border-color: rgba(243,217,160,.6); background: rgba(243,217,160,.08); }
+  .btn.primary { border-color: rgba(243,217,160,.6); color: var(--accent); }
+  .btn:disabled { opacity: .5; cursor: default; }
+
+  /* 悬浮提示 */
+  #tip {
+    position: fixed; pointer-events: none; z-index: 6; display: none; padding: 6px 10px; border-radius: 8px;
+    background: rgba(8,10,20,.85); border: 1px solid var(--line); font-size: 13px; letter-spacing: .05em; white-space: nowrap;
+    transform: translate(12px, 12px);
+  }
+  #tip small { font-family: var(--sans); color: var(--muted); margin-left: 8px; font-size: 11px; }
+
+  /* 右侧面板 */
+  #panel {
+    position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 100vw); z-index: 7;
+    background: linear-gradient(270deg, rgba(8,10,20,.9), rgba(8,10,20,.78)); border-left: 1px solid var(--line);
+    backdrop-filter: blur(14px); transform: translateX(100%); transition: transform .45s cubic-bezier(.2,.8,.2,1);
+    display: flex; flex-direction: column;
+  }
+  #panel.open { transform: none; }
+  #panel .bar { display: flex; align-items: center; gap: 8px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  #panel .bar .sp { flex: 1; }
+  #panel .body { flex: 1; overflow: auto; padding: 26px 30px 40px; }
+  .poem .dyn { font-family: var(--sans); font-size: 12px; letter-spacing: .25em; color: var(--muted); }
+  .poem h2 { margin: 6px 0 4px; font-size: 26px; font-weight: 500; letter-spacing: .12em; line-height: 1.35; }
+  .poem .auth { font-size: 15px; color: rgba(233,228,214,.8); letter-spacing: .15em; margin-bottom: 20px; cursor: pointer; }
+  .poem .auth:hover { color: var(--accent); }
+  .poem .auth .type { font-family: var(--sans); font-size: 11px; color: var(--muted); margin-left: 10px; letter-spacing: .1em; }
+  .poem .lines p { margin: 0 0 .55em; font-size: 18px; line-height: 1.9; letter-spacing: .08em; }
+  .poem .lines.long p { font-size: 16px; line-height: 1.8; }
+  .poem .actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 22px 0 10px; }
+  .appr { margin-top: 20px; border-top: 1px dashed var(--line); padding-top: 18px; }
+  .appr .head { font-family: var(--sans); font-size: 11px; letter-spacing: .25em; color: var(--muted); display: flex; align-items: center; gap: 10px; }
+  .appr .head .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); animation: pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity: .2; } }
+  .md { font-size: 14.5px; line-height: 1.95; letter-spacing: .03em; color: rgba(233,228,214,.92); }
+  .md h1, .md h2, .md h3, .md h4 { font-weight: 500; margin: 1.2em 0 .4em; color: var(--accent); letter-spacing: .1em; }
+  .md h3 { font-size: 16px; } .md h2 { font-size: 17px; } .md h4 { font-size: 15px; }
+  .md p { margin: 0 0 .9em; }
+  .md blockquote { margin: .6em 0; padding: .2em 1em; border-left: 2px solid rgba(243,217,160,.4); color: rgba(233,228,214,.75); }
+  .md ul, .md ol { padding-left: 1.4em; margin: .4em 0 .9em; }
+  .md strong { color: #fff; font-weight: 600; }
+  .md code { font-family: var(--sans); font-size: 13px; background: rgba(255,255,255,.06); padding: 0 4px; border-radius: 4px; }
+  .md .cursor { display: inline-block; width: .55em; height: 1em; background: var(--accent); vertical-align: -2px; animation: pulse .8s infinite; margin-left: 2px; }
+  .err { color: #ff9c9c; font-family: var(--sans); font-size: 13px; white-space: pre-wrap; }
+
+  .list .row { padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,.05); cursor: pointer; }
+  .list .row:hover .t { color: var(--accent); }
+  .list .row .t { font-size: 15px; letter-spacing: .08em; }
+  .list .row .s { font-family: var(--sans); font-size: 12px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* 每日一诗 */
+  #daily {
+    position: fixed; left: 28px; bottom: 70px; z-index: 5; width: min(380px, calc(100vw - 56px));
+    background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 20px 22px; backdrop-filter: blur(12px);
+    box-shadow: 0 20px 60px rgba(0,0,0,.45); transition: opacity .4s, transform .4s;
+  }
+  #daily.hidden { opacity: 0; pointer-events: none; transform: translateY(12px); }
+  #daily .k { font-family: var(--sans); font-size: 11px; letter-spacing: .3em; color: var(--accent); display: flex; justify-content: space-between; }
+  #daily .k span:last-child { color: var(--muted); letter-spacing: .1em; }
+  #daily h3 { margin: 10px 0 2px; font-size: 20px; font-weight: 500; letter-spacing: .1em; }
+  #daily .a { font-size: 13px; color: var(--muted); letter-spacing: .15em; margin-bottom: 10px; }
+  #daily .l p { margin: 0; font-size: 15px; line-height: 1.85; letter-spacing: .06em; }
+  #daily .l.more::after { content: '……'; color: var(--muted); }
+  #daily .actions { display: flex; gap: 8px; margin-top: 14px; }
+
+  /* 底部：图例与状态 */
+  footer {
+    position: fixed; left: 0; right: 0; bottom: 0; padding: 14px 24px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    font-family: var(--sans); font-size: 11px; color: var(--muted); letter-spacing: .08em; z-index: 4; pointer-events: none;
+  }
+  footer > * { pointer-events: auto; }
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; box-shadow: 0 0 6px currentColor; }
+  .legend b { font-weight: 400; color: var(--fg); cursor: pointer; }
+  .legend b:hover { color: var(--accent); }
+  #status { margin-left: auto; }
+  #hint { position: fixed; left: 50%; bottom: 52px; transform: translateX(-50%); font-family: var(--sans); font-size: 11px; color: var(--muted); letter-spacing: .2em; z-index: 4; pointer-events: none; transition: opacity 1s; }
+
+  /* 加载 */
+  #loading { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: var(--bg); transition: opacity .8s; }
+  #loading.done { opacity: 0; pointer-events: none; }
+  #loading .t { font-size: 34px; letter-spacing: .5em; color: var(--accent); text-indent: .5em; }
+  #loading .s { font-family: var(--sans); font-size: 12px; color: var(--muted); letter-spacing: .2em; }
+  #loading .barwrap { width: 220px; height: 2px; background: rgba(255,255,255,.08); border-radius: 2px; overflow: hidden; }
+  #loading .bar { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+
+  @media (max-width: 720px) {
+    header { padding: 12px 14px; gap: 10px; }
+    .brand h1 { font-size: 20px; }
+    .search { width: 52vw; }
+    #daily { left: 14px; right: 14px; bottom: 56px; width: auto; }
+    #panel { width: 100vw; }
+    footer { padding: 10px 14px; }
+    #hint { display: none; }
+  }
+</style>
+</head>
+<body>
+<canvas id="galaxy"></canvas>
+<div id="labels"></div>
+<div id="tip"></div>
+
+<header>
+  <div class="brand"><h1>诗云</h1><span id="brand-sub">每一颗星，都是一首诗</span></div>
+  <div class="search">
+    <input id="q" type="search" placeholder="搜索诗题、诗句或诗人…" autocomplete="off" />
+    <div class="results" id="results"></div>
+  </div>
+  <button class="btn" id="btn-daily">今日一诗</button>
+  <button class="btn" id="btn-random">随缘一首</button>
+</header>
+
+<section id="daily" class="hidden">
+  <div class="k"><span>今 日 一 诗</span><span id="daily-date"></span></div>
+  <h3 id="daily-title"></h3>
+  <div class="a" id="daily-author"></div>
+  <div class="l" id="daily-lines"></div>
+  <div class="actions">
+    <button class="btn primary" id="daily-open">读全诗 · AI 赏析</button>
+    <button class="btn" id="daily-fly">飞往这颗星</button>
+    <button class="btn" id="daily-close">收起</button>
+  </div>
+</section>
+
+<aside id="panel">
+  <div class="bar">
+    <button class="btn" id="panel-back" style="display:none">‹ 返回</button>
+    <div class="sp"></div>
+    <button class="btn" id="panel-fly">定位星体</button>
+    <button class="btn" id="panel-close">关闭</button>
+  </div>
+  <div class="body" id="panel-body"></div>
+</aside>
+
+<footer>
+  <div class="legend" id="legend"></div>
+  <div id="status"></div>
+</footer>
+<div id="hint">拖动旋转 · 滚轮缩放 · 悬停查看 · 点击星体读诗</div>
+
+<div id="loading">
+  <div class="t">诗云</div>
+  <div class="s" id="loading-text">正在点亮三十七万颗星…</div>
+  <div class="barwrap"><div class="bar" id="loading-bar"></div></div>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "/vendor/three.module.js", "three/addons/": "/vendor/addons/" } }
+</script>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
