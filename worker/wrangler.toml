@@ -1,0 +1,18 @@
+# 部署：cd worker && npx wrangler deploy
+# 首次还要设置密钥：npx wrangler secret put AZURE_SPEECH_KEY
+name = "shiyun-tts"
+main = "index.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+routes = [{ pattern = "shiyun.liyucheng.me", custom_domain = true }]
+
+[vars]
+SITE = "https://liyucheng1997.github.io/295_lab-poem-cloud/"
+AZURE_REGION = "francecentral"
+ALLOWED_ORIGINS = "https://liyucheng1997.github.io"
+
+# 每个 IP 每分钟最多 60 段
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "2961"
+simple = { limit = 60, period = 60 }

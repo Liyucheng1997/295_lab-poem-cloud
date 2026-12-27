@@ -1,6 +1,6 @@
 # 诗云
 
-每天一首古诗，随手再抽一首。按题材或诗人抽诗，**Claude Opus 5.6** 写赏析，**Edge TTS** 朗读。另有一座由 371,313 首古诗组成的银河，每一颗星都是一首诗。
+每天一首古诗，随手再抽一首。按题材或诗人抽诗，**Claude Opus 5.6** 写赏析，微软神经网络语音朗读。另有一座由 371,313 首古诗组成的银河，每一颗星都是一首诗。
 
 **在线版（GitHub Pages，纯静态）：<https://liyucheng1997.github.io/295_lab-poem-cloud/>**
 
@@ -31,11 +31,22 @@ npm start        # http://localhost:3296
 
 ### 朗读
 
-| | 本地版 | 在线版 |
-|---|---|---|
-| 声音 | Edge TTS（默认晓依，另有云扬、晓晓等共 5 种），免费、无需 Key | 浏览器自带语音；用 Edge 浏览器打开时有同一批微软神经网络语音 |
+5 种微软神经网络声音，默认晓依，另有云扬、晓晓、云希、云健，在「设置」里切换。两个版本声音相同，来源不同：
 
-微软只允许 Edge 浏览器从网页直连 Edge TTS，所以在线版在 Chrome 里只能用系统语音。Edge TTS 是非官方接口，将来失效时本地版也会自动退回浏览器语音。
+| | 来源 | 说明 |
+|---|---|---|
+| 本地版 | Edge TTS | 免费、无需 Key。非官方接口，将来可能失效 |
+| 在线版 | Azure 语音服务（免费 F0 档，每月 50 万字符） | 经 `https://shiyun.liyucheng.me/tts` 转发，任何浏览器都能用 |
+
+连不上或额度用完时，会提示并退回浏览器自带的语音。
+
+转发服务在 `worker/`（Cloudflare Worker，只接受本网站的请求，读过的句子会缓存）。Azure 密钥存在 Worker 的加密变量里，不在仓库中。自己部署时改掉 `worker/wrangler.toml` 里的域名和网址，以及 `public/tts.js` 里的 `CLOUD`，然后：
+
+```
+cd worker
+npx wrangler secret put AZURE_SPEECH_KEY
+npx wrangler deploy
+```
 
 ## 数据来源
 
@@ -80,7 +91,8 @@ public/data.js      数据层：诗文、搜索、抽诗、每日一诗（本地
 public/text.js      诗文清理、缺句判断、Markdown 渲染
 public/prompt.js    模型、提示词、请求参数、错误说明（浏览器和服务器共用）
 public/ai.js        赏析：自动选择本地服务器或浏览器直连
-public/tts.js       朗读：自动选择 Edge TTS 或浏览器语音
+public/tts.js       朗读：自动选择本地 Edge TTS、在线 Azure 语音或浏览器语音
+worker/             在线版的朗读转发（Cloudflare Worker）
 server/index.js     本地服务器；server/ai.js 调 Claude API，server/tts.js 调 Edge TTS，server/db.js 可选的原始数据库查询
 scripts/build-galaxy.js   星体坐标 → galaxy.bin
 scripts/build-static.js   诗文分片与搜索索引 → public/data/

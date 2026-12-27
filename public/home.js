@@ -309,6 +309,7 @@ async function readAloud(what) {
   try {
     await reader.play(units, {
       voice: settings.voice, rate: what === 'poem' ? speed.verse : speed.prose,
+      onFallback: (why) => toast(`${why}，先用系统语音朗读`),
       onUnit(i) {
         last?.classList.remove('now'); last = els[i] || null; last?.classList.add('now');
         if (what === 'poem') $('lines').classList.toggle('reading', i > 0);

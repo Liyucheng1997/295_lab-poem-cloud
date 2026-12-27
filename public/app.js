@@ -441,6 +441,7 @@ async function readPoem(poem) {
   try {
     await reader.play(verseUnits(poem), {
       voice: set.voice, rate: (SPEEDS[set.speed] || SPEEDS.normal).verse,
+      onFallback: (why) => toast(`${why}，先用系统语音朗读`),
       onUnit: (i) => rows.forEach((el, k) => el?.classList.toggle('now', k === i)),
       onState: (st) => { btn.textContent = { idle: '▶ 朗读', loading: '准备中…', playing: '⏸ 暂停', paused: '▶ 继续' }[st]; },
     });

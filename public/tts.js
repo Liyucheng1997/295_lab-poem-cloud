@@ -1,7 +1,10 @@
-// AI 朗读。两种引擎，自动选择：
-//   1) 本地服务器：/api/tts 调用 Edge TTS（微软神经网络语音，免费、无需 Key）。
-//   2) 在线版：浏览器自带的 speechSynthesis。Edge 浏览器里就是同一批声音；Chrome 等用系统里最好的中文声音。
+// AI 朗读。声音都是微软神经网络语音，按运行环境选来源：
+//   1) 本地服务器（npm start）：/api/tts，调用 Edge TTS，无需 Key。
+//   2) 在线版：shiyun.liyucheng.me/tts（见 worker/），转到 Azure 语音服务。
+//   以上连不上或免费额度用完时，退回浏览器自带的 speechSynthesis。
 import { serverStatus } from './ai.js';
+
+const CLOUD = 'https://shiyun.liyucheng.me/tts';
 
 /** 第一个是默认声音。 */
 export const VOICES = [
@@ -34,7 +37,7 @@ async function pickBrowserVoice(want) {
   return zh.sort((a, b) => rank(b) - rank(a))[0] || null;
 }
 
-/** 逐段朗读。units: [{ text, gap }]；回调 onUnit(下标)、onState('idle'|'loading'|'playing'|'paused')。 */
+/** 逐段朗读。units: [{ text, gap }]；回调 onUnit(下标)、onState('idle'|'loading'|'playing'|'paused')、onFallback(原因)。 */
 export class Reader {
   state = 'idle';
   #audio = new Audio();
@@ -69,13 +72,20 @@ export class Reader {
     const { signal } = run;
     this.#set('loading');
     try {
-      this.#engine = (await serverStatus()).tts.ready ? 'server' : 'browser';
+      this.#engine = 'server';
+      const base = (await serverStatus()).tts.ready ? 'api/tts' : CLOUD;
       signal.throwIfAborted();
       const clips = new Map();
       const clip = (i) => {
         if (!clips.has(i) && units[i]) {
           const q = new URLSearchParams({ text: units[i].text, voice, rate });
-          const p = fetch(`api/tts?${q}`, { signal }).then((r) => { if (!r.ok) throw new Error('语音服务没有响应'); return r.blob(); });
+          const get = async (tries) => {
+            const r = await fetch(`${base}?${q}`, { signal });
+            if (r.status !== 429 || !tries) return r;
+            await pause(4000, signal); // 免费档有频率限制，稍等再试
+            return get(tries - 1);
+          };
+          const p = get(2).then(async (r) => { if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || '语音服务没有响应'); return r.blob(); });
           p.catch(() => {});
           clips.set(i, p);
         }
@@ -92,17 +102,19 @@ export class Reader {
             await this.#playBlob(blob, signal);
           } catch (err) {
             if (signal.aborted) throw err;
-            this.#engine = 'browser'; // Edge TTS 连不上：剩下的改用浏览器声音
+            this.#engine = 'browser'; // 云端声音连不上：剩下的改用浏览器声音
+            console.warn('改用系统语音：', err.message);
+            this.#handlers.onFallback?.(err instanceof TypeError ? '连不上语音服务' : err.message);
           }
         }
         if (this.#engine === 'browser') {
           local ??= await pickBrowserVoice(voice);
           signal.throwIfAborted();
-          if (!local) throw new Error('这个浏览器里没有中文语音。用 Edge 浏览器打开，或在本地运行（npm start）即可朗读。');
+          if (!local) throw new Error('连不上语音服务，这个浏览器也没有中文语音，暂时无法朗读。');
           this.#handlers.onUnit?.(i); this.#set('playing');
           await this.#speak(units[i].text, local, rate, signal);
         }
-        // Edge TTS 的音频结尾自带约 0.8 秒静音，不用再停；浏览器语音没有
+        // 云端音频结尾自带约 0.8 秒静音，不用再停；浏览器语音没有
         if (this.#engine === 'browser') await pause(units[i].gap ?? 350, signal);
         await this.#resumed(signal);
       }
