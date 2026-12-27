@@ -159,7 +159,7 @@ $('brand').addEventListener('click', (e) => { e.preventDefault(); if (!location.
 // ---------- 抽诗 ----------
 const seen = store.get('seen', []);
 function draw() {
-  if (busy) return skip();
+  if (page.contains('flying')) return skip(); // 飞行途中再点是跳过；诗已经露面，再点就是要抽下一首
   closePops(true); page.remove('choosing'); // 镜头直接从选题材的远景接着飞
   const f = { ...filter };
   present('draw', async () => {
