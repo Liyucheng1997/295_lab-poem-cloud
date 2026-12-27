@@ -1,102 +1,107 @@
-// 诗云 · 服务端入口
+// 诗云 · 本地服务器：托管 public/，并提供 AI 赏析（Claude API）和朗读（Edge TTS）。
 import express from 'express';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { getPoem, getPoemsByAuthor, search, searchAuthors, getDailyPoem, getRandomPoem, stats, localDateString } from './db.js';
-import { spawnSync } from 'node:child_process';
-import { appreciate, getCached, CLAUDE_MODEL, CLAUDE_BIN } from './ai.js';
+import { gunzipSync } from 'node:zlib';
+import * as Data from '../public/data.js';
+import { aiStatus, appreciate, getCached } from './ai.js';
+import { speak } from './tts.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = path.resolve(import.meta.dirname, '..');
+const PUBLIC = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 3296);
+const HOST = process.env.HOST || '127.0.0.1'; // 默认只允许本机访问，免得局域网里别人用掉你的 API 额度
+
+// 诗文直接读网页用的静态分片，没有下载 1.1GB 的 poetry.db 也能运行
+Data.setLoader(async (p) => {
+  const file = path.join(PUBLIC, p);
+  if (!existsSync(file)) throw new Error(`${p} 404`);
+  return JSON.parse(gunzipSync(await readFile(file)));
+});
 
 const app = express();
 app.disable('x-powered-by');
 
-// 静态资源（银河数据、前端）
-app.use(express.static(path.join(ROOT, 'public'), {
+app.use(express.static(PUBLIC, {
   etag: true,
   setHeaders(res, p) {
-    // 大文件（银河数据、three.js）长缓存；页面与脚本每次校验
+    // 大文件（银河数据、第三方库）长缓存；页面与脚本每次校验
     if (p.endsWith('.bin') || p.includes(`${path.sep}vendor${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=86400');
     else res.setHeader('Cache-Control', 'no-cache');
   },
 }));
 
-app.get('/api/stats', (_req, res) => res.json(stats()));
+// 别的网站不能借用户的浏览器来调用本机接口（会花 API 额度）
+app.use('/api', (req, res, next) => (['cross-site', 'same-site'].includes(req.get('sec-fetch-site')) ? res.status(403).json({ error: 'forbidden' }) : next()));
 
-app.get('/api/daily', (req, res) => {
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date : localDateString();
-  res.json(getDailyPoem(date));
+app.get('/api/status', async (_req, res) => res.set('Cache-Control', 'no-store').json({ server: true, ai: await aiStatus(), tts: { ready: true } }));
+
+const poemOf = (req) => { const id = Number(req.params.id); return Number.isInteger(id) && id > 0 ? Data.getPoem(id) : null; };
+
+app.get('/api/daily', async (req, res) => {
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') && !Number.isNaN(Date.parse(req.query.date)) ? req.query.date : Data.localDateString();
+  res.json(await Data.getDailyPoem(date));
 });
 
-app.get('/api/random', (req, res) => {
-  res.json(getRandomPoem(req.query.all !== '1'));
-});
-
-app.get('/api/poem/:id', (req, res) => {
-  const id = Number(req.params.id);
-  const poem = Number.isInteger(id) ? getPoem(id) : null;
+app.get('/api/random', async (req, res) => {
+  const poem = await Data.drawPoem({ theme: String(req.query.theme || ''), author: String(req.query.author || ''), famousOnly: req.query.all !== '1' });
   if (!poem) return res.status(404).json({ error: 'not found' });
-  poem.appreciation_cached = !!getCached(id);
   res.json(poem);
 });
 
-app.get('/api/search', (req, res) => {
-  const q = String(req.query.q || '').slice(0, 50);
-  res.json({ poems: search(q, 30), authors: searchAuthors(q, 8) });
-});
-
-app.get('/api/author/:name', (req, res) => {
-  const limit = Math.min(Number(req.query.limit) || 50, 200);
-  const offset = Number(req.query.offset) || 0;
-  res.json(getPoemsByAuthor(req.params.name, limit, offset));
-});
-
-// AI 赏析：Server-Sent Events 流
-// event: delta  {text}   增量
-// event: done   {text}   完整文本（含缓存命中）
-// event: fail   {message}
-app.get('/api/appreciate/:id', async (req, res) => {
-  const id = Number(req.params.id);
-  const poem = Number.isInteger(id) ? getPoem(id) : null;
+app.get('/api/poem/:id', async (req, res) => {
+  const poem = await poemOf(req);
   if (!poem) return res.status(404).json({ error: 'not found' });
+  res.json({ ...poem, appreciation_cached: !!getCached(poem.id) });
+});
 
-  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-cache');
-  res.setHeader('Connection', 'keep-alive');
-  res.flushHeaders?.();
+// AI 赏析（SSE）：event: delta {text} / done {text, model, cached} / fail {message}
+app.get('/api/appreciate/:id', async (req, res) => {
+  const poem = await poemOf(req);
+  if (!poem) return res.status(404).json({ error: 'not found' });
+  res.set({ 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+  res.flushHeaders();
   const send = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-
-  const force = req.query.force === '1';
-  const cached = force ? null : getCached(id);
-  if (cached) {
-    send('done', { text: cached, cached: true, model: CLAUDE_MODEL });
-    return res.end();
-  }
+  const cached = req.query.force === '1' ? null : getCached(poem.id);
+  if (cached) { send('done', { ...cached, cached: true }); return res.end(); }
 
   const ac = new AbortController();
-  req.on('close', () => ac.abort());
+  res.on('close', () => ac.abort());
   try {
-    const text = await appreciate(poem, (t) => send('delta', { text: t }), { signal: ac.signal });
-    send('done', { text, cached: false, model: CLAUDE_MODEL });
+    send('done', { ...await appreciate(poem, (text) => send('delta', { text }), ac.signal), cached: false });
   } catch (err) {
-    send('fail', { message: err.message });
+    if (!ac.signal.aborted) send('fail', { message: err.message });
   }
   res.end();
 });
 
-app.get('/api/appreciation/:id', (req, res) => {
-  const text = getCached(Number(req.params.id));
-  if (!text) return res.status(404).json({ error: 'not cached' });
-  res.json({ text });
+// 朗读一段文字 → mp3
+app.get('/api/tts', async (req, res) => {
+  try {
+    const mp3 = await speak(req.query);
+    res.set({ 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, max-age=604800' }).send(mp3);
+  } catch (err) {
+    res.status(err instanceof RangeError ? 400 : 502).json({ error: err.message });
+  }
 });
 
-app.listen(PORT, () => {
-  const s = stats();
+// 需要原始数据库的接口：全文搜索、作者作品、统计
+const hasDb = existsSync(process.env.POETRY_DB || path.join(ROOT, 'data', 'poetry.db'));
+if (hasDb) {
+  const db = await import('./db.js');
+  app.get('/api/stats', (_req, res) => res.json(db.stats()));
+  app.get('/api/search', (req, res) => {
+    const q = String(req.query.q || '').slice(0, 50);
+    res.json({ poems: db.search(q, 30), authors: db.searchAuthors(q, 8) });
+  });
+  app.get('/api/author/:name', (req, res) => res.json(db.getPoemsByAuthor(req.params.name, Math.min(Number(req.query.limit) || 50, 200), Number(req.query.offset) || 0)));
+}
+
+app.listen(PORT, HOST, async (err) => {
+  if (err) { console.error(err.code === 'EADDRINUSE' ? `端口 ${PORT} 已被占用，诗云可能已经在运行。` : err.message); process.exit(1); }
   console.log(`诗云已启动  http://localhost:${PORT}`);
-  console.log(`诗 ${s.poems} 首 · 作者 ${s.authors} · 每日一诗候选池 ${s.dailyPool} 首 · AI 模型 ${CLAUDE_MODEL}（本机 claude CLI）`);
-  const v = spawnSync(CLAUDE_BIN, ['--version'], { encoding: 'utf8', windowsHide: true });
-  if (v.error || v.status !== 0) console.warn(`⚠ 未找到 claude CLI（${CLAUDE_BIN}），AI 赏析不可用。请安装并登录 Claude Code，或设置环境变量 CLAUDE_BIN。`);
-  else console.log(`Claude Code CLI ${v.stdout.trim()}`);
+  const ai = await aiStatus();
+  console.log(ai.ready ? `AI 赏析：${ai.model}` : `AI 赏析：${ai.message}。在 .env 里填 ANTHROPIC_API_KEY 后重启，或在网页设置里填 Key。`);
+  console.log('朗读：Edge TTS');
 });

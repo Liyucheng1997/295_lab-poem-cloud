@@ -1,7 +1,7 @@
 // 把 poetry.db 导出为可静态托管（GitHub Pages）的数据文件，前端无需服务器即可读诗。
 //   public/data/index.json.gz      搜索/作者/悬停索引（列式）：ids、titles、authorIdx、firstLine；authors、dynasties 表
-//   public/data/daily.json         每日一诗候选池（名家名篇 id 列表），前端用同样的日期哈希取当天一首
 //   public/data/p/<id>>10>.json.gz 诗文分片（每片 1024 个 id）：{ id: [title, authorIdx, type, lines] }
+// 抽诗与每日一诗的数据由 build-draw.js 生成（在本脚本之后运行）。
 // 所有 .gz 由前端用 DecompressionStream('gzip') 解压。
 import { DatabaseSync } from 'node:sqlite';
 import { writeFileSync, mkdirSync, rmSync } from 'node:fs';
@@ -74,15 +74,3 @@ console.log(`索引 index.json.gz ${(idxBuf.length / 1048576).toFixed(1)} MB（$
 const firstBuf = gz(first);
 writeFileSync(path.join(OUT, 'first.json.gz'), firstBuf);
 console.log(`首句 first.json.gz ${(firstBuf.length / 1048576).toFixed(1)} MB`);
-
-// ---- 每日一诗候选池（与 server/db.js 保持一致）----
-const FAMOUS = ['李白', '杜甫', '白居易', '王维', '李商隐', '杜牧', '孟浩然', '王昌龄', '李贺', '刘禹锡', '柳宗元', '韩愈', '岑参', '高适', '王之涣', '贺知章', '张九龄', '王勃', '陈子昂', '崔颢', '张继', '韦应物', '元稹', '贾岛', '孟郊', '李益', '卢纶', '钱起', '温庭筠', '韦庄', '李煜', '冯延巳',
-  '苏轼', '辛弃疾', '李清照', '陆游', '欧阳修', '王安石', '柳永', '晏殊', '晏几道', '秦观', '周邦彦', '姜夔', '黄庭坚', '范仲淹', '文天祥', '杨万里', '范成大', '贺铸', '张先', '朱熹', '叶绍翁', '林逋', '梅尧臣', '陈与义', '吴文英', '史达祖', '张孝祥', '岳飞', '朱淑真', '蒋捷', '刘过', '刘克庄',
-  '关汉卿', '马致远', '白朴', '张养浩', '王实甫', '乔吉', '张可久', '纳兰性德', '屈原', '曹操', '曹植', '陶渊明', '谢灵运', '阮籍', '谢朓'];
-const POOL_TYPES = [11, 12, 13, 14, 17, 20, 21, 30];
-const pool = db.prepare(`select p.id, p.content from poems_zh_hans p join authors_zh_hans a on a.id = p.author_id
-  where a.name in (${FAMOUS.map(() => '?').join(',')}) and p.type_id in (${POOL_TYPES.join(',')})`).all(...FAMOUS)
-  .filter(r => { const n = parseContent(r.content).length; return n >= 2 && n <= 10; })
-  .map(r => r.id).sort((a, b) => a - b);
-writeFileSync(path.join(OUT, 'daily.json'), JSON.stringify({ pool, total: N }));
-console.log(`每日一诗候选池 ${pool.length} 首`);

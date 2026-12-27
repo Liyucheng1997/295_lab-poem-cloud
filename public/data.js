@@ -1,12 +1,20 @@
-// 诗云 · 静态数据层（无需服务器）。
-// 数据由 scripts/build-static.js 从 poetry.db 导出到 public/data/：
-//   index.json.gz  全部诗的 id / 题目 / 作者序号 + 作者表 + 朝代表（启动后台加载，约 3.5MB）
-//   first.json.gz  每首诗的首句（搜索结果 / 作者列表预览用，首次需要时加载，约 8MB）
-//   daily.json     每日一诗候选池
+// 诗云 · 数据层（网页用；本地服务器也通过 setLoader 复用它）。
+// 数据由 scripts/build-static.js 和 build-draw.js 从 poetry.db 导出到 public/data/：
+//   draw.json.gz   抽诗：名家作品池、题材、名篇、每日一诗顺序（首页只需要它，约 30KB）
 //   p/<id>>10>.json.gz  诗文分片，每片 1024 个 id，按需加载并缓存
+//   fix.json.gz    残诗 id → 完整版 id（遇到缺句的诗才加载）
+//   index.json.gz  全部诗的 id / 题目 / 作者序号 + 作者表 + 朝代表（星空页用，约 3.5MB）
+//   first.json.gz  每首诗的首句（搜索结果 / 作者列表预览用，首次需要时加载，约 8MB）
+import { cleanLines, cleanTitle, isBroken } from './text.js';
+
 const SHARD_BITS = 10;
 
+let loader = null;
+/** Node 里没有相对路径的 fetch，由服务器提供读文件的实现：(path) => Promise<object>。 */
+export const setLoader = (fn) => { loader = fn; };
+
 async function fetchGz(url) {
+  if (loader) return loader(url);
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url} ${res.status}`);
   const ds = new DecompressionStream('gzip');
@@ -16,7 +24,7 @@ async function fetchGz(url) {
 
 let index = null, indexPromise = null;
 let first = null, firstPromise = null;
-let daily = null;
+let drawPromise = null, fixPromise = null;
 const shards = new Map();      // key -> Promise<obj>
 const poemCache = new Map();   // id -> poem
 
@@ -54,19 +62,24 @@ function shardOf(id) {
   return shards.get(key);
 }
 
-function shape(id, rec, idx) {
-  const [title, ai, type, lines] = rec;
-  const a = idx.authors[ai] || idx.authors[0];
-  return { id, title, author: a[0], dynasty: idx.dynasties[a[1]] || '其他', type: type || '其他', lines, author_desc: null };
-}
-
-/** 完整一首诗（含正文）。 */
+/** 完整一首诗（含正文）：标题与正文已规整，缺句的自动换成完整版正文。不存在返回 null。 */
 export async function getPoem(id) {
   if (poemCache.has(id)) return poemCache.get(id);
-  const [idx, shard] = await Promise.all([loadIndex(), shardOf(id)]);
+  const [draw, shard] = await Promise.all([loadDraw(), shardOf(id).catch((e) => { if (/ 404$/.test(e.message)) return {}; throw e; })]);
   const rec = shard[id];
   if (!rec) return null;
-  const p = shape(id, rec, idx);
+  let [title, ai, type, lines] = rec;
+  // 抽诗池里的诗自带作者，不必为了一个名字加载 3.5MB 的索引
+  const at = draw.at.get(id);
+  let author, dynasty;
+  if (at != null) [author, dynasty] = draw.authors[draw.a[at]];
+  else { const idx = await loadIndex(); const a = idx.authors[ai] || idx.authors[0]; author = a[0]; dynasty = idx.dynasties[a[1]] || '其他'; }
+  let incomplete = isBroken(lines);
+  if (incomplete) {
+    const twin = (await (fixPromise ??= fetchGz('data/fix.json.gz')))[id];
+    if (twin) { const r = (await shardOf(twin))[twin]; lines = r[3]; if (type === '其他') type = r[2]; incomplete = false; }
+  }
+  const p = { id, title: cleanTitle(title), author, dynasty, type: type || '其他', lines: cleanLines(lines), incomplete, author_desc: null };
   poemCache.set(id, p);
   return p;
 }
@@ -128,25 +141,38 @@ export async function search(q, limit = 30) {
   return { poems, authors: authors.slice(0, 8).map(({ _i, ...a }) => a) };
 }
 
-// ---------- 每日一诗 / 随缘一首 ----------
-async function loadDaily() {
-  if (!daily) daily = await fetch('data/daily.json').then(r => r.json());
-  return daily;
+// ---------- 每日一诗 / 抽诗 ----------
+export function loadDraw() {
+  return drawPromise ??= fetchGz('data/draw.json.gz').then((raw) => {
+    let acc = 0;
+    const ids = Int32Array.from(raw.poems.d, (d) => (acc += d));
+    return { themes: raw.themes, authors: raw.authors, daily: raw.daily, ids, a: raw.poems.a, t: raw.poems.t, famous: new Set(raw.famous), at: new Map(Array.from(ids, (id, i) => [id, i])) };
+  });
 }
-function hashStr(s) { // FNV-1a 32bit（与 server/db.js 一致）
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
-  return h >>> 0;
-}
+
 export function localDateString(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+/** 当天的诗：按日期在洗好的名篇顺序里轮换，同一天人人相同，一轮之内不重复。 */
 export async function getDailyPoem(dateStr = localDateString()) {
-  const { pool } = await loadDaily();
-  const id = pool[hashStr('shiyun:' + dateStr) % pool.length];
-  return { date: dateStr, poolSize: pool.length, poem: await getPoem(id) };
+  const { daily } = await loadDraw();
+  const day = Math.floor(Date.parse(dateStr + 'T00:00:00Z') / 86400000);
+  return { date: dateStr, poem: await getPoem(daily[((day % daily.length) + daily.length) % daily.length]) };
 }
-export async function getRandomPoem() {
-  const { pool } = await loadDaily();
-  return getPoem(pool[Math.floor(Math.random() * pool.length)]);
+
+/** 符合条件的诗（返回池内下标）。theme / author 为空表示不限。 */
+export async function matchPoems({ theme = '', author = '', famousOnly = true } = {}) {
+  const d = await loadDraw();
+  const bit = theme ? 1 << d.themes.indexOf(theme) : 0;
+  const ai = author ? d.authors.findIndex((x) => x[0] === author) : -1;
+  const hit = (i) => (!bit || d.t[i] & bit) && (!author || d.a[i] === ai);
+  return (famousOnly ? [...d.famous] : [...d.ids.keys()]).filter(hit);
+}
+/** 随机抽一首；skip 里的 id 尽量避开。没有符合条件的返回 null。 */
+export async function drawPoem(filter = {}, skip = new Set()) {
+  const [d, all] = await Promise.all([loadDraw(), matchPoems(filter)]);
+  if (!all.length) return null;
+  const fresh = all.filter((i) => !skip.has(d.ids[i]));
+  const from = fresh.length ? fresh : all;
+  return getPoem(d.ids[from[Math.floor(Math.random() * from.length)]]);
 }

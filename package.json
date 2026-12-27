@@ -1,7 +1,7 @@
 {
   "name": "shiyun",
-  "version": "1.1.0",
-  "description": "诗云 —— 37 万首古诗组成的银河。每颗星是一首诗，每天推荐一首，可调用 Claude 进行赏析。",
+  "version": "2.0.0",
+  "description": "诗云 —— 每天一首古诗，随手再抽一首；Claude 赏析，AI 朗读。另有 37 万首诗组成的银河。",
   "type": "module",
   "private": true,
   "scripts": {
@@ -9,17 +9,25 @@
     "vendor": "node scripts/vendor.js",
     "build:galaxy": "node scripts/build-galaxy.js",
     "build:static": "node scripts/build-static.js",
-    "build": "npm run build:galaxy && npm run build:static",
-    "start": "node server/index.js",
-    "dev": "node --watch server/index.js"
+    "build": "npm run build:galaxy && npm run build:static && npm run build:draw && npm run build:cloud",
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "dev": "node --watch --env-file-if-exists=.env server/index.js",
+    "build:draw": "node scripts/build-draw.js",
+    "build:cloud": "node scripts/build-cloud.js"
   },
   "license": "MIT",
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "esbuild": "^0.28.2",
     "express": "^5.2.1",
+    "msedge-tts": "^2.1.1",
     "three": "^0.185.1"
   },
   "repository": {
     "type": "git",
     "url": "https://github.com/Liyucheng1997/295_lab-poem-cloud.git"
+  },
+  "engines": {
+    "node": ">=22.5"
   }
 }

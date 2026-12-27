@@ -89,58 +89,9 @@ export function searchAuthors(q, limit = 10) {
   return stmtAuthorSearch.all(`%${q.trim()}%`, limit);
 }
 
-// ---------- 每日一诗 ----------
-// 从 37 万首里纯随机会抽到很多生僻作品，这里先划定一个「名家名篇池」：
-// 名家 × 绝句/律诗/词/曲 × 篇幅适中。同一天对所有人结果一致（由日期决定）。
-const FAMOUS = ['李白', '杜甫', '白居易', '王维', '李商隐', '杜牧', '孟浩然', '王昌龄', '李贺', '刘禹锡', '柳宗元', '韩愈', '岑参', '高适', '王之涣', '贺知章', '张九龄', '王勃', '陈子昂', '崔颢', '张继', '韦应物', '元稹', '贾岛', '孟郊', '李益', '卢纶', '钱起', '温庭筠', '韦庄', '李煜', '冯延巳',
-  '苏轼', '辛弃疾', '李清照', '陆游', '欧阳修', '王安石', '柳永', '晏殊', '晏几道', '秦观', '周邦彦', '姜夔', '黄庭坚', '范仲淹', '文天祥', '杨万里', '范成大', '贺铸', '张先', '朱熹', '叶绍翁', '林逋', '梅尧臣', '陈与义', '吴文英', '史达祖', '张孝祥', '岳飞', '朱淑真', '蒋捷', '刘过', '刘克庄',
-  '关汉卿', '马致远', '白朴', '张养浩', '王实甫', '乔吉', '张可久', '纳兰性德', '屈原', '曹操', '曹植', '陶渊明', '谢灵运', '阮籍', '谢朓'];
-const POOL_TYPES = [11, 12, 13, 14, 17, 20, 21, 30]; // 五绝 七绝 五律 七律 乐府 宋词 五代词 元曲
-
-let dailyPool = null;
-function buildDailyPool() {
-  if (dailyPool) return dailyPool;
-  const placeholders = FAMOUS.map(() => '?').join(',');
-  const rows = db.prepare(`
-    select p.id, p.content from poems_zh_hans p join authors_zh_hans a on a.id = p.author_id
-    where a.name in (${placeholders}) and p.type_id in (${POOL_TYPES.join(',')})`).all(...FAMOUS);
-  dailyPool = rows
-    .filter(r => { const n = parseContent(r.content).length; return n >= 2 && n <= 10; })
-    .map(r => r.id)
-    .sort((a, b) => a - b);
-  return dailyPool;
-}
-
-function hashStr(s) { // FNV-1a 32bit
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
-  return h >>> 0;
-}
-
-export function localDateString(d = new Date()) {
-  const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-export function getDailyPoem(dateStr = localDateString()) {
-  const pool = buildDailyPool();
-  const idx = hashStr('shiyun:' + dateStr) % pool.length;
-  return { date: dateStr, poolSize: pool.length, poem: getPoem(pool[idx]) };
-}
-
-export function getRandomPoem(curated = true) {
-  if (curated) {
-    const pool = buildDailyPool();
-    return getPoem(pool[Math.floor(Math.random() * pool.length)]);
-  }
-  const { c } = db.prepare('select count(*) c from poems_zh_hans').get();
-  const row = db.prepare('select id from poems_zh_hans limit 1 offset ?').get(Math.floor(Math.random() * c));
-  return getPoem(row.id);
-}
-
 export function stats() {
   const poems = db.prepare('select count(*) c from poems_zh_hans').get().c;
   const authors = db.prepare('select count(*) c from authors_zh_hans').get().c;
   const dyn = db.prepare(`select d.name, count(*) c from poems_zh_hans p join authors_zh_hans a on a.id=p.author_id join dynasties_zh_hans d on d.id=a.dynasty_id group by d.name order by c desc`).all();
-  return { poems, authors, dynasties: dyn, dailyPool: buildDailyPool().length };
+  return { poems, authors, dynasties: dyn };
 }

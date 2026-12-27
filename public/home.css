@@ -1,0 +1,193 @@
+/* 诗云首页：界面浮在银河上。中性灰 + 一个强调色（星光金，与星空页一致）、纯色、大圆角、胶囊控件。
+   诗的正文用宋体系衬线，其余界面用系统字体。 */
+:root {
+  --bg: #03040a; --panel: rgba(22,24,34,.9); --solid: #1b1d28; --fill: rgba(255,255,255,.1); --fill-hover: rgba(255,255,255,.17);
+  --text: #f4f1ea; --text-2: #b4b3b8; --text-3: #92929b;
+  --line: rgba(255,255,255,.1); --line-strong: rgba(255,255,255,.22); --hover: rgba(255,255,255,.08);
+  --primary: #f3d9a0; --primary-hover: #ffe7b5; --on-primary: #221b0c; --primary-soft: rgba(243,217,160,.15);
+  --shadow-card: 0 0 0 1px rgba(255,255,255,.07), 0 24px 60px rgba(0,0,0,.4);
+  --shadow-pop: 0 0 0 1px rgba(255,255,255,.1), 0 16px 48px rgba(0,0,0,.55);
+  --spring: cubic-bezier(.34,1.56,.64,1); --ease-out: cubic-bezier(.16,1,.3,1);
+  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  --verse: 'Songti SC', 'Noto Serif SC', 'Source Han Serif SC', 'Noto Serif CJK SC', STZhongsong, STSong, SimSun, serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; color: var(--text); font: 15px/1.6 var(--font); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--primary); }
+.ico { width: 18px; height: 18px; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+::selection { background: rgba(243,217,160,.28); }
+
+/* ---- 控件 ---- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 40px; padding: 0 20px; border: 0; border-radius: 99px; background: var(--fill); font-weight: 500; white-space: nowrap; transition: background .15s, transform .15s; }
+.btn:hover { background: var(--fill-hover); }
+.btn:active { transform: scale(.97); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn-sm { height: 32px; padding: 0 14px; font-size: 13px; }
+.btn-sm .ico { width: 15px; height: 15px; }
+.btn-soft { background: var(--primary-soft); color: var(--primary); }
+.btn-soft:hover { background: rgba(243,217,160,.24); }
+.btn-primary { background: var(--primary); color: var(--on-primary); font-weight: 600; }
+.btn-primary:hover { background: var(--primary-hover); }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; flex: none; border: 0; border-radius: 50%; background: transparent; color: var(--text-2); transition: background .15s, color .15s, transform .15s; }
+.icon-btn:hover { background: var(--hover); color: var(--text); }
+.icon-btn:active { transform: scale(.92); }
+.input { height: 38px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: rgba(0,0,0,.25); outline: none; transition: border-color .15s, box-shadow .15s; }
+.input:focus { border-color: var(--primary); box-shadow: 0 0 0 4px rgba(243,217,160,.16); }
+.seg { display: inline-flex; padding: 3px; border-radius: 99px; background: var(--fill); }
+.seg button { height: 30px; padding: 0 14px; border: 0; border-radius: 99px; background: transparent; color: var(--text-2); font-size: 13px; font-weight: 500; white-space: nowrap; }
+.seg button[aria-pressed='true'] { background: rgba(255,255,255,.2); color: var(--text); }
+
+select.input option { background: var(--solid); }
+
+/* ---- 诗云与镜头 ---- */
+#cloud { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -3; }
+/* 诗后面压暗一块，字才读得清 */
+#veil { position: fixed; inset: 0; z-index: -2; background: radial-gradient(ellipse 62% 58% at 50% 44%, rgba(3,4,10,.86), rgba(3,4,10,.55) 55%, rgba(3,4,10,.12) 100%); transition: opacity 1.2s; }
+.flying #veil { opacity: 0; transition-duration: .5s; }
+.choosing #veil { opacity: .45; }
+#flare { position: fixed; z-index: 5; width: 900px; height: 900px; margin: -450px 0 0 -450px; border-radius: 50%; pointer-events: none; opacity: 0; mix-blend-mode: screen;
+  background: radial-gradient(circle, #fff 0, rgba(255,240,208,.95) 5%, rgba(255,214,140,.42) 16%, rgba(255,190,110,.12) 38%, transparent 66%); }
+#intro { position: fixed; inset: 0; z-index: 4; display: grid; place-content: center; justify-items: center; gap: 18px; text-align: center; pointer-events: none; opacity: 0; transition: opacity .7s; }
+.arriving #intro { opacity: 1; }
+#intro::before { content: ''; position: absolute; z-index: -1; left: 50%; top: 50%; width: min(760px, 130vw); height: 340px; translate: -50% -50%; background: radial-gradient(closest-side, rgba(3,4,10,.8), rgba(3,4,10,.5) 50%, transparent); }
+#intro b { font: 600 clamp(52px, 9vw, 104px)/1 var(--verse); letter-spacing: .22em; margin-right: -.22em; text-shadow: 0 0 60px rgba(255,220,150,.45), 0 2px 24px rgba(3,4,10,.9); animation: focus 1.4s var(--ease-out); }
+#intro span { color: var(--text); font-size: 16px; letter-spacing: .12em; text-shadow: 0 0 12px var(--bg), 0 0 4px var(--bg); animation: focus 1.4s .35s var(--ease-out) backwards; }
+@keyframes focus { from { opacity: 0; letter-spacing: .6em; } }
+/* 飞行途中收起界面，只看诗云 */
+header, .dock { transition: opacity .6s, translate .6s var(--ease-out); }
+.arriving header { opacity: 0; translate: 0 -12px; pointer-events: none; }
+.arriving .dock { opacity: 0; translate: 0 24px; pointer-events: none; }
+.eyebrow, .note, .actions { transition: opacity .6s; }
+.flying .poem { pointer-events: none; }
+.flying .eyebrow, .flying .note, .flying .actions { opacity: 0; transition-duration: .2s; }
+.away .poem { visibility: hidden; }
+.c { display: inline-block; will-change: transform, opacity; }
+
+/* ---- 顶栏 ---- */
+header { display: flex; align-items: center; justify-content: space-between; padding: 14px 24px; }
+.brand { font: 600 20px/1 var(--verse); letter-spacing: .12em; color: var(--text); text-decoration: none; padding: 10px 0; }
+nav { display: flex; gap: 4px; margin-right: -10px; }
+.nav-link { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; border-radius: 99px; color: var(--text-2); font-size: 14px; text-decoration: none; transition: background .15s, color .15s; }
+.nav-link:hover { background: var(--hover); color: var(--text); }
+
+/* ---- 诗与赏析 ---- */
+main { flex: 1; width: 100%; max-width: 760px; margin: 0 auto; padding: 8px 24px 128px; display: grid; gap: 20px; align-content: center; }
+.card { background: var(--panel); border-radius: 20px; box-shadow: var(--shadow-card); min-width: 0; }
+.poem { padding: 32px 24px; text-align: center; min-width: 0; }
+.poem h1, .poem .lines { text-shadow: 0 0 18px rgba(3,4,10,.9), 0 0 4px rgba(3,4,10,.6); }
+.eyebrow { margin: 0 0 28px; font-size: 13px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.poem h1 { margin: 0; font: 600 clamp(28px, 4vw, 42px)/1.4 var(--verse); letter-spacing: .04em; text-wrap: balance; }
+.byline { margin: 10px 0 36px; color: var(--text-2); }
+.lines { font-family: var(--verse); font-size: clamp(20px, 2.7vw, 29px); line-height: 2.05; letter-spacing: .06em; }
+.lines p { margin: 0; transition: opacity .35s; }
+.lines span { display: inline-block; }
+.lines.long { font-size: 18px; line-height: 2; max-width: 30em; margin: 0 auto; }
+.lines.reading p { opacity: .32; }
+.lines.reading p.now { opacity: 1; }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+.note { margin: 24px 0 0; font-size: 13px; color: var(--text-3); }
+.actions { display: flex; justify-content: center; align-items: center; gap: 10px; margin-top: 40px; }
+.actions .btn { min-width: 112px; }
+
+.analysis { padding: 20px 40px 40px; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); animation: rise .5s var(--ease-out); }
+.analysis-bar { display: flex; align-items: center; gap: 4px; min-height: 40px; margin: 0 -14px 12px 0; }
+.model { flex: 1; font-size: 13px; color: var(--text-3); }
+.md { font-size: 16px; line-height: 1.9; }
+.md h2, .md h3, .md h4 { margin: 28px 0 8px; font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
+.md p { margin: 0 0 12px; }
+.md blockquote { margin: 0 0 8px; font: 500 20px/1.7 var(--verse); }
+.md blockquote + h3 { margin-top: 24px; }
+.md ul, .md ol { margin: 0 0 12px; padding-left: 1.2em; }
+.md li { margin: 4px 0; }
+.md li::marker { color: var(--text-3); }
+.md .now { background: var(--primary-soft); border-radius: 6px; box-shadow: 0 0 0 6px var(--primary-soft); }
+.thinking { display: flex; align-items: center; gap: 12px; color: var(--text-2); padding: 8px 0; }
+.spinner { width: 18px; height: 18px; border: 2px solid var(--fill); border-top-color: var(--primary); border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.problem { display: grid; justify-items: start; gap: 14px; color: var(--text-2); padding: 8px 0; }
+.problem p { margin: 0; }
+
+/* 宽屏：赏析打开后诗在左、赏析在右 */
+@media (min-width: 1080px) {
+  main.split { max-width: 1240px; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: start; align-content: start; }
+  main.split .poem { position: sticky; top: 24px; padding-inline: 0; }
+  main.split .poem h1 { font-size: 34px; }
+  main.split .lines:not(.long) { font-size: 24px; }
+  main.split .poem.tall { position: static; }
+}
+
+/* ---- 抽诗条 ---- */
+.dock { position: fixed; z-index: 10; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 8px; border-radius: 99px; background: var(--panel); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); box-shadow: var(--shadow-pop); }
+.pick { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px 0 18px; border: 0; border-radius: 99px; background: transparent; font-weight: 500; white-space: nowrap; transition: background .15s; }
+.pick:hover, .pick[aria-expanded='true'] { background: var(--hover); }
+.pick small { font-size: 13px; font-weight: 400; color: var(--text-3); }
+.pick.on span { color: var(--primary); }
+.pick .ico { width: 16px; height: 16px; color: var(--text-3); }
+.dock .btn-primary { height: 44px; margin-left: 6px; padding: 0 22px; }
+#draw.spin .ico { animation: flip .5s var(--spring); }
+@keyframes flip { from { transform: rotate(-180deg) scale(.7); } }
+
+.popover { position: fixed; z-index: 20; width: 372px; max-width: calc(100vw - 24px); padding: 16px; border-radius: 20px; background: rgba(22,24,34,.95); box-shadow: var(--shadow-pop); transform-origin: bottom center; animation: pop .2s var(--ease-out); }
+@keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.97); } }
+.chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.chip { height: 40px; border: 0; border-radius: 12px; background: var(--fill); font-weight: 500; transition: background .15s; }
+.chip:hover { background: var(--fill-hover); }
+.chip[aria-pressed='true'] { background: var(--primary-soft); color: var(--primary); }
+.chip:disabled { opacity: .35; cursor: default; }
+.chip.all { grid-column: 1 / -1; }
+.pop-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
+.count { font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+#author-q { width: 100%; }
+.authors { height: min(320px, 46vh); overflow: auto; margin: 10px -8px 0; overscroll-behavior: contain; }
+.author { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 9px 12px; border: 0; border-radius: 10px; background: transparent; text-align: left; }
+.author:hover { background: var(--hover); }
+.author[aria-pressed='true'] { background: var(--primary-soft); color: var(--primary); }
+.author small { color: var(--text-3); }
+.author small:last-child { margin-left: auto; font-variant-numeric: tabular-nums; }
+.empty { padding: 32px 12px; text-align: center; color: var(--text-2); }
+
+/* ---- 设置 ---- */
+dialog { width: 440px; max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: 22px; background: var(--solid); color: var(--text); box-shadow: var(--shadow-pop); }
+dialog[open] { animation: pop .2s var(--ease-out); }
+dialog::backdrop { background: rgba(3,4,10,.6); }
+dialog form { padding: 18px 24px 24px; }
+.dlg-head { display: flex; align-items: center; justify-content: space-between; margin-right: -10px; }
+.dlg-head h2 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -.02em; }
+dialog section { padding: 14px 0; }
+dialog section + section { border-top: 1px solid var(--line); }
+dialog .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 62px; }
+.field-label { display: block; margin-bottom: 8px; }
+.key-row { display: flex; gap: 8px; }
+.key-row .input { flex: 1; min-width: 0; }
+.key-row .btn { height: 38px; }
+.hint { margin: 8px 0 0; font-size: 13px; color: var(--text-2); }
+.switch { appearance: none; width: 46px; height: 28px; margin: 0; border-radius: 99px; background: var(--fill); position: relative; cursor: pointer; transition: background .2s; }
+.switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .25s var(--ease-out); }
+.switch:checked { background: var(--primary); }
+.switch:checked::after { transform: translateX(18px); }
+
+.toast { position: fixed; z-index: 60; top: 20px; left: 50%; max-width: calc(100vw - 32px); padding: 10px 18px; border-radius: 22px; background: #30323f; color: #fff; font-size: 14px; opacity: 0; pointer-events: none; transform: translate(-50%, -10px); transition: opacity .25s, transform .35s var(--ease-out); }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+@media (max-width: 640px) {
+  header { padding: 8px 20px; }
+  main { padding: 0 12px 112px; gap: 12px; }
+  .poem { padding: 24px 8px; }
+  .eyebrow { margin-bottom: 20px; }
+  .byline { margin-bottom: 26px; }
+  .analysis { padding: 12px 20px 28px; }
+  .dock { left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); transform: none; gap: 0; }
+  .pick { flex: 1; min-width: 0; justify-content: center; padding: 0 8px; gap: 4px; }
+  .pick.on small, .pick:not(.on) span { display: none; }
+  .pick small { font-size: 15px; font-weight: 500; color: var(--text); }
+  .pick span { overflow: hidden; text-overflow: ellipsis; }
+  .dock .btn-primary { padding: 0 18px; margin-left: 2px; }
+  .popover { left: 12px !important; right: 12px; width: auto; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; } }

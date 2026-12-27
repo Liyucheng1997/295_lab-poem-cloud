@@ -1,8 +1,10 @@
-// 诗云 · 前端：Three.js 银河 + 每日一诗 + AI 赏析
+// 诗云 · 星空页：Three.js 银河 + 搜索 + 诗面板（AI 赏析、朗读）
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as Data from './data.js';
 import * as AI from './ai.js';
+import { esc, md } from './text.js';
+import { Reader, SPEEDS, verseUnits } from './tts.js';
 
 const $ = (s) => document.querySelector(s);
 const fmt = (n) => n.toLocaleString('zh-CN');
@@ -69,6 +71,8 @@ const STAR_VERT = /* glsl */`
   varying vec3 vColor;
   varying float vTw;
   varying float vDim;
+  varying float vFlux;
+  uniform float uFocus;
   uniform float uTime;
   uniform float uScale;
   uniform float uDynMask[12];
@@ -80,21 +84,29 @@ const STAR_VERT = /* glsl */`
     vDim = uDynMask[int(dyn + 0.5)];
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     float ps = size * uScale * (220.0 / -mv.z);
-    gl_PointSize = clamp(ps, 1.0, 64.0) * (0.55 + 0.45 * vDim);
+    // 亮度守恒：小于 2 像素的远星按面积变暗，否则几十万颗最小尺寸的点会叠成一片白；贴近镜头的大星也压一压
+    vFlux = ps < 2.0 ? (ps * ps) / 4.0 : 1.0 / (1.0 + max(0.0, ps - 14.0) * 0.05);
+    // 飞近某颗星时，让远处的星渐渐隐去，地平线不至于糊成一片
+    vFlux *= exp(-max(0.0, -mv.z - uFocus * 2.0 - 14.0) / 26.0);
+    gl_PointSize = clamp(ps, 2.0, 44.0) * (0.55 + 0.45 * vDim);
     gl_Position = projectionMatrix * mv;
   }`;
 const STAR_FRAG = /* glsl */`
   varying vec3 vColor;
   varying float vTw;
   varying float vDim;
+  varying float vFlux;
+  uniform float uGain;
   void main() {
     vec2 p = gl_PointCoord - 0.5;
     float d = length(p) * 2.0;
     if (d > 1.0) discard;
     float core = exp(-d * d * 14.0);
     float glow = exp(-d * 2.6) * 0.35;
-    float a = (core + glow) * vTw * mix(0.12, 1.0, vDim);
-    gl_FragColor = vec4(vColor * (0.85 + 0.35 * core), a);
+    float a = (core + glow) * vTw * vFlux * uGain * mix(0.12, 1.0, vDim);
+    // 提一点饱和度，朝代的颜色才分得开
+    vec3 c = max(vec3(0.0), mix(vec3(dot(vColor, vec3(0.299, 0.587, 0.114))), vColor, 1.7));
+    gl_FragColor = vec4(c * (0.85 + 0.35 * core), a);
   }`;
 
 const PICK_VERT = /* glsl */`
@@ -117,7 +129,7 @@ const PICK_FRAG = /* glsl */`
     gl_FragColor = vec4(vPick, 1.0);
   }`;
 
-const uniforms = { uTime: { value: 0 }, uScale: { value: 1 }, uDynMask: { value: new Array(12).fill(1) } };
+const uniforms = { uTime: { value: 0 }, uScale: { value: 1 }, uGain: { value: 0.8 }, uFocus: { value: 100 }, uDynMask: { value: new Array(12).fill(1) } };
 let stars, pickPoints, G, META;
 const pickScene = new THREE.Scene();
 let pickTarget;
@@ -310,7 +322,7 @@ function updateLabels() {
     const key = `${Math.round(sx / 110)}:${Math.round(sy / 30)}`;
     if (cells.has(key)) { L.el.style.opacity = 0; L.el.style.pointerEvents = 'none'; continue; }
     cells.add(key);
-    const op = THREE.MathUtils.clamp(1.2 - d / 160, 0.25, 1);
+    const op = THREE.MathUtils.clamp(1.5 - d / 220, 0.6, 1);
     L.el.style.opacity = op; L.el.style.pointerEvents = 'auto';
     L.el.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) translate(-50%,-50%)`;
   }
@@ -334,6 +346,7 @@ function animate(now) {
   uniforms.uTime.value = now / 1000;
   stepFlight(now);
   controls.update();
+  uniforms.uFocus.value = camera.position.distanceTo(controls.target);
   if (G && mouse.moved && now - lastPick > 40) {
     mouse.moved = false; lastPick = now;
     const idx = pickAt(mouse.x, mouse.y);
@@ -351,45 +364,19 @@ function animate(now) {
 // ------------------------------------------------------------
 // 7. UI：诗面板 / 每日一诗 / 搜索 / AI 赏析
 // ------------------------------------------------------------
-function esc(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-
-// 极简 Markdown → HTML（标题/段落/列表/引用/粗体/行内代码）
-function md(src) {
-  const lines = src.replace(/\r/g, '').split('\n');
-  let html = '', list = null, para = [];
-  const inline = (t) => esc(t)
-    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/(?<![*\w])\*(?!\s)([^*]+?)\*(?![*\w])/g, '<em>$1</em>');
-  const flushP = () => { if (para.length) { html += `<p>${inline(para.join(''))}</p>`; para = []; } };
-  const flushL = () => { if (list) { html += `</${list}>`; list = null; } };
-  for (const raw of lines) {
-    const l = raw.trimEnd();
-    let m;
-    if (!l.trim()) { flushP(); flushL(); continue; }
-    if ((m = l.match(/^(#{1,6})\s+(.*)$/))) { flushP(); flushL(); const lv = Math.min(4, m[1].length + 1); html += `<h${lv}>${inline(m[2])}</h${lv}>`; continue; }
-    if ((m = l.match(/^>\s?(.*)$/))) { flushP(); flushL(); html += `<blockquote>${inline(m[1])}</blockquote>`; continue; }
-    if ((m = l.match(/^\s*[-*•]\s+(.*)$/))) { flushP(); if (list !== 'ul') { flushL(); list = 'ul'; html += '<ul>'; } html += `<li>${inline(m[1])}</li>`; continue; }
-    if ((m = l.match(/^\s*\d+[.、]\s*(.*)$/))) { flushP(); if (list !== 'ol') { flushL(); list = 'ol'; html += '<ol>'; } html += `<li>${inline(m[1])}</li>`; continue; }
-    if (/^(-{3,}|\*{3,})$/.test(l.trim())) { flushP(); flushL(); html += '<hr/>'; continue; }
-    flushL(); para.push(l.trim());
-  }
-  flushP(); flushL();
-  return html;
-}
-
 const panel = $('#panel'), panelBody = $('#panel-body'), panelBack = $('#panel-back'), panelFly = $('#panel-fly');
 let current = null;          // 当前诗
 let panelStack = [];         // 返回栈（作者列表 → 诗）
 let apprAbort = null;        // 当前赏析请求
 
 function openPanel() { panel.classList.add('open'); }
-function closePanel() { panel.classList.remove('open'); stopAppreciation(); history.replaceState(null, '', location.pathname + location.search); }
+function closePanel() { panel.classList.remove('open'); reader.stop(); stopAppreciation(); history.replaceState(null, '', location.pathname + location.search); }
 $('#panel-close').addEventListener('click', closePanel);
 panelFly.addEventListener('click', () => { if (selectedIndex >= 0) flyTo(starVec(selectedIndex)); });
 panelBack.addEventListener('click', () => { const prev = panelStack.pop(); if (prev) prev(); panelBack.style.display = panelStack.length ? '' : 'none'; });
 
 async function openPoem(id, { fly = false, pushBack = false } = {}) {
+  reader.stop();
   stopAppreciation();
   const poem = await Data.getPoem(id).catch(() => null);
   if (!poem) return;
@@ -410,18 +397,20 @@ function renderPoem(poem) {
   const long = poem.lines.length > 12 || poem.lines.some(l => l.length > 24);
   panelBody.innerHTML = `
     <article class="poem">
-      <div class="dyn">${esc(poem.dynasty)}</div>
+      <div class="dyn">${poem.dynasty === '其他' ? '' : esc(poem.dynasty)}</div>
       <h2>${esc(poem.title)}</h2>
       <div class="auth" title="查看此人全部作品" data-author="${esc(poem.author)}">${esc(poem.author)}<span class="type">${esc(poem.type)}</span></div>
       <div class="lines ${long ? 'long' : ''}">${poem.lines.map(l => `<p>${esc(l)}</p>`).join('')}</div>
+      ${poem.incomplete ? '<p class="s-note">资料库里的这首诗缺了几句。</p>' : ''}
       ${poem.author_desc ? `<p style="font-family:var(--sans);font-size:12px;color:var(--muted);line-height:1.7">${esc(poem.author_desc)}</p>` : ''}
       <div class="actions">
         <button class="btn primary" id="btn-appr">✦ AI 赏析${poem.appreciation_cached ? '（已生成）' : ''}</button>
+        <button class="btn" id="btn-read">▶ 朗读</button>
         <button class="btn" id="btn-copy">复制全诗</button>
         <button class="btn" id="btn-share">复制链接</button>
       </div>
       <div class="appr" id="appr" style="display:none">
-        <div class="head"><span class="dot" id="appr-dot"></span><span id="appr-title">CLAUDE SONNET · 赏析</span><span class="sp" style="flex:1"></span><button class="btn" id="btn-aikey" style="padding:3px 9px" title="AI 设置">⚙</button><button class="btn" id="btn-regen" style="display:none;padding:3px 9px">重新生成</button></div>
+        <div class="head"><span class="dot" id="appr-dot"></span><span id="appr-title">${AI.MODEL_LABEL}</span><span class="sp" style="flex:1"></span><button class="btn" id="btn-aikey" style="padding:3px 9px" title="AI 设置">⚙</button><button class="btn" id="btn-regen" style="display:none;padding:3px 9px">重新生成</button></div>
         <div class="md" id="appr-md"></div>
       </div>
     </article>`;
@@ -429,6 +418,7 @@ function renderPoem(poem) {
   panelBody.querySelector('.auth').addEventListener('click', (e) => openAuthor(e.currentTarget.dataset.author, { pushBack: true }));
   $('#btn-appr').addEventListener('click', () => startAppreciation(poem.id, false));
   $('#btn-aikey').addEventListener('click', () => openKeyDialog());
+  $('#btn-read').addEventListener('click', () => readPoem(poem));
   $('#btn-copy').addEventListener('click', () => copyText(`${poem.title}\n${poem.dynasty}·${poem.author}\n\n${poem.lines.join('\n')}`, '已复制全诗'));
   $('#btn-share').addEventListener('click', () => copyText(location.href, '已复制链接'));
   if (poem.appreciation_cached) startAppreciation(poem.id, false);
@@ -440,6 +430,21 @@ function toast(msg) {
   let el = $('#toast');
   if (!el) { el = document.createElement('div'); el.id = 'toast'; Object.assign(el.style, { position: 'fixed', left: '50%', top: '80px', transform: 'translateX(-50%)', background: 'rgba(8,10,20,.9)', border: '1px solid var(--line)', padding: '8px 16px', borderRadius: '999px', fontFamily: 'var(--sans)', fontSize: '12px', zIndex: 30, transition: 'opacity .3s' }); document.body.appendChild(el); }
   el.textContent = msg; el.style.opacity = 1; clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.style.opacity = 0; }, 1600);
+}
+
+// 朗读：声音和语速沿用首页设置
+const reader = new Reader();
+async function readPoem(poem) {
+  const btn = $('#btn-read'), rows = [null, ...panelBody.querySelectorAll('.lines p')];
+  if (reader.state !== 'idle') return reader.state === 'loading' ? reader.stop() : reader.toggle();
+  let set = {}; try { set = JSON.parse(localStorage.getItem('shiyun:prefs')) || {}; } catch { /* 用默认 */ }
+  try {
+    await reader.play(verseUnits(poem), {
+      voice: set.voice, rate: (SPEEDS[set.speed] || SPEEDS.normal).verse,
+      onUnit: (i) => rows.forEach((el, k) => el?.classList.toggle('now', k === i)),
+      onState: (st) => { btn.textContent = { idle: '▶ 朗读', loading: '准备中…', playing: '⏸ 暂停', paused: '▶ 继续' }[st]; },
+    });
+  } catch (err) { toast(err.message); }
 }
 
 function stopAppreciation() { if (apprAbort) { apprAbort.abort(); apprAbort = null; } }
@@ -462,19 +467,18 @@ function startAppreciation(id, force) {
     .then((d) => {
       if (ac.signal.aborted) return;
       text = d.text; paint(true);
-      $('#appr-title').textContent = `CLAUDE ${d.model.replace('claude-', '').toUpperCase()} · 赏析${d.cached ? '（缓存）' : ''}`;
+      $('#appr-title').textContent = d.model === AI.MODEL ? AI.MODEL_LABEL : d.model;
       finish(); btn.textContent = '✦ AI 赏析（已生成）';
     })
     .catch((err) => {
       if (ac.signal.aborted) return;
       if (err.needKey) {
-        mdEl.innerHTML = `<div style="font-family:var(--sans);font-size:13px;color:var(--muted);line-height:1.7">AI 赏析由 Claude 生成，需要你自己的 Anthropic API Key。Key 只保存在本机浏览器，请求直接发给 api.anthropic.com，不经过任何第三方服务器。</div>`;
+        mdEl.innerHTML = `<div style="font-family:var(--sans);font-size:13px;color:var(--muted);line-height:1.7">赏析由 ${AI.MODEL_LABEL} 生成，需要你自己的 Claude API Key。</div>`;
         finish(); btn.textContent = '✦ AI 赏析';
         openKeyDialog(() => startAppreciation(id, force));
         return;
       }
-      const hint = AI.isServerMode() ? '请确认本机已安装并登录 Claude Code（终端运行 claude 可用），再点「重新生成」。' : '请检查 API Key 与网络后点「重新生成」。';
-      mdEl.innerHTML = `<div class="err">赏析失败：${esc(err.message)}\n\n${hint}</div>`;
+      mdEl.innerHTML = `<div class="err">${esc(err.message)}</div>`;
       finish(); btn.textContent = '✦ AI 赏析';
     });
 }
@@ -487,10 +491,8 @@ function openKeyDialog(onSaved) {
     dlg.innerHTML = `
       <div class="box">
         <h3>AI 赏析设置</h3>
-        <p class="d">${AI.isServerMode()
-          ? '当前由本机服务器调用 Claude Code CLI 生成，无需 API Key。'
-          : '赏析由 <b>Claude</b>（' + esc(AI.MODEL) + '）生成，需要你自己的 <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">Anthropic API Key</a>。'}</p>
-        <p class="d">Key 只保存在你这台电脑的浏览器 localStorage 里，请求直接发给 api.anthropic.com，<b>本站没有服务器，不会经手你的 Key</b>。每首诗的赏析生成后会缓存在本机，不重复计费。</p>
+        <p class="d">赏析由 ${AI.MODEL_LABEL} 生成，需要你自己的 <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Claude API Key</a>。如果本地服务器已配置凭据，这里可以留空。</p>
+        <p class="d">Key 只保存在这个浏览器里，直接发给 Anthropic。赏析生成后会缓存，不重复计费。</p>
         <input id="keydlg-input" type="password" placeholder="sk-ant-…" autocomplete="off" spellcheck="false" />
         <div class="row">
           <button class="btn" id="keydlg-clear">清除 Key</button>
@@ -514,6 +516,7 @@ function openKeyDialog(onSaved) {
 }
 
 async function openAuthor(name, { pushBack = false } = {}) {
+  reader.stop();
   stopAppreciation();
   const data = await Data.getPoemsByAuthor(name, 120);
   if (pushBack && current) { const prevId = current.id; panelStack.push(() => openPoem(prevId)); }
@@ -537,27 +540,8 @@ async function openAuthor(name, { pushBack = false } = {}) {
   openPanel();
 }
 
-// 每日一诗
-const dailyEl = $('#daily');
-let dailyPoem = null;
-async function loadDaily() {
-  const d = await Data.getDailyPoem();
-  dailyPoem = d.poem;
-  $('#daily-date').textContent = d.date;
-  $('#daily-title').textContent = dailyPoem.title;
-  $('#daily-author').textContent = `${dailyPoem.dynasty} · ${dailyPoem.author}`;
-  const show = dailyPoem.lines.slice(0, 4);
-  const L = $('#daily-lines');
-  L.innerHTML = show.map(l => `<p>${esc(l)}</p>`).join('');
-  L.classList.toggle('more', dailyPoem.lines.length > 4);
-  dailyEl.classList.remove('hidden');
-}
-$('#daily-open').addEventListener('click', () => dailyPoem && openPoem(dailyPoem.id, { fly: true }));
-$('#daily-fly').addEventListener('click', () => { if (!dailyPoem) return; const i = indexOfId(G.ids, dailyPoem.id); if (i >= 0) { selectedIndex = i; placeMarker(selectMarker, i); flyTo(starVec(i)); } });
-$('#daily-close').addEventListener('click', () => dailyEl.classList.add('hidden'));
-$('#btn-daily').addEventListener('click', () => { dailyEl.classList.toggle('hidden'); });
 $('#btn-random').addEventListener('click', async () => {
-  const p = await Data.getRandomPoem();
+  const p = await Data.drawPoem({ famousOnly: false });
   openPoem(p.id, { fly: true });
 });
 
@@ -631,9 +615,8 @@ addEventListener('keydown', (e) => {
   window.__shiyun = { renderer, scene, camera, controls, flyTo, openPoem, openAuthor, pickAt, starVec, get G() { return G; } }; // 调试用
   setTimeout(() => $('#loading').classList.add('done'), 400);
   setTimeout(() => { $('#hint').style.opacity = 0; }, 9000);
-  AI.detectServer();
+  AI.serverStatus();
   Data.loadIndex().catch(console.error);   // 后台加载题目/作者索引（悬停、搜索用）
-  loadDaily();
   const m = location.hash.match(/^#poem\/(\d+)$/);
   if (m) openPoem(Number(m[1]), { fly: true });
 })().catch((err) => {

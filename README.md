@@ -1,34 +1,41 @@
-# 诗云 · 三十七万首诗的银河
+# 诗云
 
-把 371,313 首古诗词铺成一座旋涡星系：**每一颗星都是一首诗**。拖动、缩放、悬停、点击即可读诗；每天自动推荐一首名家名篇；一键调用 Claude（Sonnet）写赏析。
+每天一首古诗，随手再抽一首。按题材或诗人抽诗，**Claude Opus 5.6** 写赏析，**Edge TTS** 朗读。另有一座由 371,313 首古诗组成的银河，每一颗星都是一首诗。
 
-**在线版（GitHub Pages，纯静态、无服务器）：<https://liyucheng1997.github.io/295_lab-poem-cloud/>**
+**在线版（GitHub Pages，纯静态）：<https://liyucheng1997.github.io/295_lab-poem-cloud/>**
 
-## 两种运行方式
+## 两个页面
 
-| | 在线版（GitHub Pages） | 本地版（`npm start`） |
+- **首页** `index.html`：人在诗云之中。打开时银河旋开，一颗星飞出来，绽开成今天的诗；点「抽一首」，眼前的诗收回云里，符合条件的星亮起，再抽出下一颗。每颗星都是那首诗在银河里的真实位置。动画途中点一下屏幕或按任意键可以跳过；系统开了「减少动态效果」时只做淡入。底部选题材（思乡、送别、边塞等 12 种）和诗人，点「抽一首」。每首诗都能朗读、看 AI 赏析、听赏析。
+- **星空** `galaxy.html`：37 万首诗的三维银河，可以搜索全部诗题、首句和诗人。首页右上角的「星空」会直接飞到当前这首诗的位置。
+
+快捷键（首页）：空格 抽一首 · `p` 朗读 · `a` 赏析。（星空）：`/` 搜索 · `r` 随缘一首 · `Esc` 关闭面板。
+
+## 运行
+
+```
+npm install      # 会自动准备 three.js 和 Anthropic SDK 的浏览器版本
+npm start        # http://localhost:3296
+```
+
+需要 Node.js ≥ 22.5。诗文数据已随仓库提交，不用下载数据库就能运行。
+
+### 配置 AI 赏析（Claude API）
+
+任选一种：
+
+- **本地版**：把 `.env.example` 复制成 `.env`，填入 `ANTHROPIC_API_KEY`，重启。Key 只在服务器端使用，不进浏览器。已用 `ant auth login` 登录过的也可以直接用（[ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)）。
+- **在线版**，或本地没配 `.env`：在网页「设置」里填 Key。Key 只存在这个浏览器的 localStorage，直接发给 Anthropic。
+
+生成过的赏析会缓存，同一首诗不重复计费。
+
+### 朗读
+
+| | 本地版 | 在线版 |
 |---|---|---|
-| 诗文数据 | 预导出的静态分片（`public/data/`，≈58 MB，按需加载） | 同左（不再直接查 sqlite） |
-| 搜索 | 诗题 / 首句 / 诗人（前端索引，首次搜索加载 ≈12 MB） | 同左 |
-| AI 赏析 | 浏览器**直连** Anthropic API，需自填 API Key（只存本机 localStorage，不经过任何服务器） | 走本机 Claude Code CLI 订阅额度，无需 Key |
+| 声音 | Edge TTS（默认云扬，另有晓晓、云希等共 5 种），免费、无需 Key | 浏览器自带语音；用 Edge 浏览器打开时有同一批微软神经网络语音 |
 
-在线版填 Key：打开任意一首诗 → 点「✦ AI 赏析」或右上 ⚙ → 粘贴 `sk-ant-…` → 保存。Key 只保存在你的浏览器里，请求直接发往 `api.anthropic.com`；每首诗的赏析会缓存在本机，不重复计费。公用电脑请用 ⚙ 里的「清除 Key」。
-
-## 本地运行 / 重新生成数据
-
-```
-npm install              # 会自动把 three.js 复制到 public/vendor
-npm start                # http://localhost:3296（银河数据与诗文分片已随仓库提交，直接可用）
-```
-
-如需从原始数据库重新生成（改布局 / 换数据版本）：
-
-```
-# 下载数据库到 data/poetry.db（见下节，≈640 MB）
-npm run build            # = build:galaxy（星体坐标 ≈10 秒）+ build:static（诗文分片 / 索引 / 每日一诗池 ≈10 秒）
-```
-
-> 需要 Node.js ≥ 22.5（使用内置 `node:sqlite`）。本地版 AI 赏析需要本机已安装并登录 [Claude Code](https://claude.com/claude-code)。
+微软只允许 Edge 浏览器从网页直连 Edge TTS，所以在线版在 Chrome 里只能用系统语音。Edge TTS 是非官方接口，将来失效时本地版也会自动退回浏览器语音。
 
 ## 数据来源
 
@@ -54,23 +61,35 @@ gunzip -k data/poetry.db.gz
 按作者朝代统计：唐 ≈ 20.0 万、宋 ≈ 16.1 万、元 ≈ 0.9 万，其余为先秦—清零散作品。
 
 > ⚠ 数据坑：诗表的 `dynasty_id` 把全宋诗标成了"唐"（苏轼、陆游的诗全是 6=唐）。作者表的朝代是对的，本项目所有朝代展示/着色均以**作者表**为准。
+>
+> ⚠ 另一个坑：低编号的全唐诗版本里有 10,063 首缺句（如《蜀相》只剩五句）。抽诗池只用完整版；其余地方遇到缺句的诗，会按 `fix.json.gz` 自动换成库里的完整版（覆盖 8,511 首），换不到的会注明缺句。
+
+## 抽诗与每日一诗
+
+- **名篇**（默认）：466 首，题材逐首标注（由 Claude 整理），清单在 `scripts/famous.js`，可以自己增删，改完运行 `npm run build:draw`。
+- **名家全集**：约 4.7 万首名家作品，题材按标题和正文的关键词归类，只标有把握的，所以会有漏标和少量误标。
+- **每日一诗**：从 444 首篇幅适中的名篇里按日期轮换，同一天人人相同，一轮之内不重复。
 
 ## 项目结构
 
 ```
-scripts/build-galaxy.js   预计算：诗 → 星体 (x,y,z,颜色,大小,朝代) → public/galaxy.bin (7.4 MB) + galaxy-meta.json
-scripts/build-static.js   导出静态数据 → public/data/：index.json.gz（id/题目/作者索引）、first.json.gz（首句）、daily.json（每日一诗池）、p/<id>>10>.json.gz（诗文分片，每片 1024 个 id）
-server/index.js           （本地版可选）Express：静态文件 + REST API + SSE 赏析流
-server/db.js              node:sqlite 只读访问层
-server/ai.js              spawn `claude -p --model sonnet` 流式生成赏析，落盘缓存 data/cache/appreciation/<id>.md
-public/index.html         界面
-public/app.js             Three.js 银河：37 万点 GPU 渲染、GPU 拾取、镜头飞行、作者星团标签、朝代高亮
-public/data.js            静态数据层：读分片 / 索引 / 搜索 / 作者 / 每日一诗（无需服务器）
-public/ai.js              AI 赏析：自动探测本地服务器（走 CLI）或浏览器直连 Anthropic（用户 Key），结果缓存 localStorage
-public/data/              由 build-static 生成的静态数据（已提交，在线版直接读取）
-public/vendor/            three.js（npm install 时自动从 node_modules 复制，不依赖 CDN）
+public/index.html, home.css, home.js   首页（抽诗的编排在 home.js 的 present）
+public/cloud.js     首页的银河与镜头动作（原生 WebGL2，约 12.7 万颗星，星图 1.1 MB）
+public/galaxy.html, app.js             星空页（Three.js）
+public/data.js      数据层：诗文、搜索、抽诗、每日一诗（本地服务器也复用它）
+public/text.js      诗文清理、缺句判断、Markdown 渲染
+public/prompt.js    模型、提示词、请求参数、错误说明（浏览器和服务器共用）
+public/ai.js        赏析：自动选择本地服务器或浏览器直连
+public/tts.js       朗读：自动选择 Edge TTS 或浏览器语音
+server/index.js     本地服务器；server/ai.js 调 Claude API，server/tts.js 调 Edge TTS，server/db.js 可选的原始数据库查询
+scripts/build-galaxy.js   星体坐标 → galaxy.bin
+scripts/build-static.js   诗文分片与搜索索引 → public/data/
+scripts/build-draw.js     抽诗池、题材、每日顺序、缺句对照 → draw.json.gz、fix.json.gz
+scripts/build-cloud.js    首页用的轻量星图 → cloud.bin.gz（依赖前面几步的结果）
 .github/workflows/        push main → 自动发布 public/ 到 GitHub Pages
 ```
+
+从原始数据库重新生成全部数据：下载 `poetry.db` 后运行 `npm run build`。
 
 ### 银河布局
 
@@ -78,32 +97,16 @@ public/vendor/            three.js（npm install 时自动从 node_modules 复�
 - 以作者为单位落位，作者的全部诗聚成一个**星团**（半径 ∝ √诗数），陆游（9,413 首）、白居易、苏轼等形成肉眼可见的亮团，并带有姓名标签（靠近后显示更多诗人）。
 - 二进制格式：`[uint32 N][float32 xyz×N][int32 id×N][uint8 rgb+size×N][uint8 朝代序号×N]`。
 
-## API（仅本地版 Express 提供；在线版前端不依赖这些接口）
+## 本地 API
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/api/daily?date=YYYY-MM-DD` | 每日一诗（按日期哈希确定，从 ~4.8 万首名家名篇池中选） |
-| GET | `/api/random?all=1` | 随缘一首（默认名篇池，`all=1` 全库） |
-| GET | `/api/poem/:id` | 诗详情 `{title, author, dynasty, type, lines[], appreciation_cached}` |
-| GET | `/api/search?q=` | 搜索诗题/诗句/诗人（≥3 字走 FTS5，短词走 LIKE） |
-| GET | `/api/author/:name?limit=&offset=` | 某诗人作品列表 |
-| GET | `/api/appreciate/:id?force=1` | **SSE** 赏析流：`event: delta {text}` / `done {text,cached,model}` / `fail {message}` |
-| GET | `/api/appreciation/:id` | 已缓存的赏析全文 |
-| GET | `/api/stats` | 统计 |
+默认只监听 `127.0.0.1`。要让局域网设备访问，设置 `HOST=0.0.0.0`，注意别人也能用你的 API 额度。
 
-## AI 赏析如何走本地订阅
-
-`server/ai.js` 不调 Anthropic API，而是直接启动本机 **Claude Code CLI**：
-
-```
-claude -p "<诗>" --model sonnet --system-prompt "<鉴赏家提示词>" \
-  --output-format stream-json --include-partial-messages --tools "" --strict-mcp-config --max-turns 1
-```
-
-- 使用你登录 Claude Code 的账号与订阅额度；`--model sonnet` 解析为当前的 Sonnet（Sonnet 5）。
-- 逐字增量通过 SSE 推到前端实时渲染；完成后写入 `data/cache/appreciation/<id>.md`，同一首诗不会重复计费（面板里可「重新生成」）。
-- 环境变量：`CLAUDE_BIN`（CLI 路径，默认 `claude`）、`CLAUDE_MODEL`（默认 `sonnet`，可设 `opus` 等）、`PORT`（默认 3296）、`POETRY_DB`。
-
-## 快捷键
-
-`/` 聚焦搜索 · `r` 随缘一首 · `Esc` 关闭面板 · 页脚朝代名可点击高亮该朝代的星。分享链接形如 `http://localhost:3296/#poem/396`。
+| 路径 | 说明 |
+|---|---|
+| `GET /api/status` | AI 与朗读是否可用 |
+| `GET /api/daily?date=YYYY-MM-DD` | 每日一诗 |
+| `GET /api/random?theme=&author=&all=1` | 抽一首（默认名篇，`all=1` 为名家全集） |
+| `GET /api/poem/:id` | 一首诗 |
+| `GET /api/appreciate/:id?force=1` | 赏析（SSE）：`delta {text}` / `done {text, model, cached}` / `fail {message}` |
+| `GET /api/tts?text=&voice=Yunyang&rate=-25` | 朗读一段文字，返回 mp3 |
+| `GET /api/search?q=`、`/api/author/:name`、`/api/stats` | 需要 `data/poetry.db` |

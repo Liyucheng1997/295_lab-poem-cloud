@@ -5,3 +5,4 @@ data/poetry.db*
 data/cache/
 .claude/
 public/vendor/
+.env
