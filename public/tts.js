@@ -5,11 +5,11 @@ import { serverStatus } from './ai.js';
 
 /** 第一个是默认声音。 */
 export const VOICES = [
+  ['Xiaoyi', '晓依 · 灵动女声'],
   ['Yunyang', '云扬 · 沉稳男声'],
   ['Xiaoxiao', '晓晓 · 温暖女声'],
   ['Yunxi', '云希 · 清朗男声'],
   ['Yunjian', '云健 · 浑厚男声'],
-  ['Xiaoyi', '晓伊 · 灵动女声'],
 ];
 // 诗要读得慢，赏析用接近正常的语速
 export const SPEEDS = { slow: { verse: -40, prose: -15 }, normal: { verse: -25, prose: 0 }, fast: { verse: -10, prose: 20 } };

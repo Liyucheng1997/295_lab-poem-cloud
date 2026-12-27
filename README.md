@@ -33,7 +33,7 @@ npm start        # http://localhost:3296
 
 | | 本地版 | 在线版 |
 |---|---|---|
-| 声音 | Edge TTS（默认云扬，另有晓晓、云希等共 5 种），免费、无需 Key | 浏览器自带语音；用 Edge 浏览器打开时有同一批微软神经网络语音 |
+| 声音 | Edge TTS（默认晓依，另有云扬、晓晓等共 5 种），免费、无需 Key | 浏览器自带语音；用 Edge 浏览器打开时有同一批微软神经网络语音 |
 
 微软只允许 Edge 浏览器从网页直连 Edge TTS，所以在线版在 Chrome 里只能用系统语音。Edge TTS 是非官方接口，将来失效时本地版也会自动退回浏览器语音。
 
@@ -108,5 +108,5 @@ scripts/build-cloud.js    首页用的轻量星图 → cloud.bin.gz（依赖前�
 | `GET /api/random?theme=&author=&all=1` | 抽一首（默认名篇，`all=1` 为名家全集） |
 | `GET /api/poem/:id` | 一首诗 |
 | `GET /api/appreciate/:id?force=1` | 赏析（SSE）：`delta {text}` / `done {text, model, cached}` / `fail {message}` |
-| `GET /api/tts?text=&voice=Yunyang&rate=-25` | 朗读一段文字，返回 mp3 |
+| `GET /api/tts?text=&voice=Xiaoyi&rate=-25` | 朗读一段文字，返回 mp3 |
 | `GET /api/search?q=`、`/api/author/:name`、`/api/stats` | 需要 `data/poetry.db` |
