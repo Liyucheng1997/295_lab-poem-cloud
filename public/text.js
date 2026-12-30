@@ -11,7 +11,9 @@ export function isBroken(lines) {
 export function cleanLines(lines) {
   const out = [];
   for (const raw of lines) {
-    const l = raw.replace(/[[\]〔〕]/g, '').replace(/[（(][^（）()]*(一作|通|同)[：:]?[^（）()]*[）)]/g, '').trim();
+    // 王勃《杜少府之任蜀州》里「海内」与「存」被误连成了计算机词语。
+    const l = raw.replace('海记忆体知己，天涯若比邻', '海内存知己，天涯若比邻')
+      .replace(/[[\]〔〕]/g, '').replace(/[（(][^（）()]*(一作|通|同)[：:]?[^（）()]*[）)]/g, '').trim();
     if (!l) continue;
     if (out.length && /[，、,]$/.test(out.at(-1)) && clauses(l) === 1) out[out.length - 1] += l;
     else out.push(l);
